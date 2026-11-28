@@ -6,6 +6,10 @@
 
 const IN_W = 496, IN_H = 720, GW = 31, GH = 45;
 let sessionPromise = null;
+// Cho màn hình chờ biết: mô hình đã nạp trong lần mở trang này chưa, và lần đầu phải tải khoảng bao nhiêu (mô hình làm phẳng + bộ chạy).
+let ready = false;
+export const DOWNLOAD_MB = 43;
+export function isReady() { return ready; }
 
 async function getSession() {
   if (!sessionPromise) {
@@ -18,6 +22,7 @@ async function getSession() {
         executionProviders: ['wasm'],
         externalData: [{ path: 'UVDoc_grid.onnx.data', data: base + 'UVDoc_grid.onnx.data' }],
       });
+      ready = true;
       return { ort, session };
     })();
     sessionPromise.catch(() => { sessionPromise = null; });

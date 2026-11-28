@@ -6,6 +6,10 @@
 const LONG_SIDE = 960, THRESH = 0.3;
 const MEAN = [0.485, 0.456, 0.406], STD = [0.229, 0.224, 0.225];
 let sessionPromise = null;
+// Cho màn hình chờ biết: mô hình đã nạp trong lần mở trang này chưa, và lần đầu phải tải khoảng bao nhiêu (mô hình tìm vùng chữ).
+let ready = false;
+export const DOWNLOAD_MB = 5;
+export function isReady() { return ready; }
 
 async function getSession() {
   if (!sessionPromise) {
@@ -15,6 +19,7 @@ async function getSession() {
       ort.env.wasm.numThreads = 1;
       const url = new URL('./vendor/ppocr/PP-OCRv5_mobile_det.onnx', import.meta.url).href;
       const session = await ort.InferenceSession.create(url, { executionProviders: ['wasm'] });
+      ready = true;
       return { ort, session };
     })();
     sessionPromise.catch(() => { sessionPromise = null; });

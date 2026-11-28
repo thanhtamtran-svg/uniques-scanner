@@ -2,15 +2,15 @@
 // Chụp xong máy tự tìm mép, làm phẳng, làm sạch, làm rõ chữ; chỉnh sửa là tuỳ chọn.
 // Mọi xử lý chạy trong trình duyệt; không gửi ảnh đi đâu.
 import { scanDocument, extractDocument, createCornerEditor } from './vendor/scanic/scanic.js';
-import { enhance } from './enhance.js?v=0.13.0';
-import { dewarp } from './dewarp.js?v=0.13.0';
-import { detectTextMask } from './textmask.js?v=0.13.0';
-import { addScan, listScans, countScans, deleteScan, requestPersistence } from './library.js?v=0.13.0';
+import { enhance } from './enhance.js?v=0.14.0';
+import { dewarp, isReady as flattenReady, DOWNLOAD_MB as FLATTEN_MB } from './dewarp.js?v=0.14.0';
+import { detectTextMask, isReady as textReady, DOWNLOAD_MB as TEXT_MB } from './textmask.js?v=0.14.0';
+import { addScan, listScans, countScans, deleteScan, requestPersistence } from './library.js?v=0.14.0';
 
 // iOS Safari giới hạn diện tích một canvas (~16,7 triệu điểm ảnh). Giữ cạnh dài <= 4096
 // (ảnh 12 MP của iPhone giữ nguyên; ảnh 24/48 MP được thu nhỏ), vẫn đủ cho A4 ở 300 DPI.
 const MAX_SIDE = 4096;
-const FILTER_NAMES = { clear: 'Clear text', bw: 'Black & white', color: 'Bright colour', original: 'Original' };
+const FILTER_NAMES = { clear: 'Clear text', bw: 'B&W', color: 'Colour', original: 'Original' };
 
 const $ = (id) => document.getElementById(id);
 const pages = [];
@@ -18,9 +18,25 @@ let cur = 0;       // trang đang xem
 let nextId = 1;
 
 // ---------- Tiện ích ----------
-function busy(text) {
-  $('busyText').textContent = text || 'Working…';
-  $('busy').hidden = !text;
+// Màn hình chờ: busy(null) để tắt; busy('mô tả') hoặc busy({ title, text, info }).
+// busyScope là thông tin "Page 2 of 3" khi đang xử lý nhiều trang. Thanh tiến trình luôn ở dạng
+// "đang chạy" (không phần trăm) vì việc tải và chạy mô hình không báo được tiến độ thật.
+let busyScope = '';
+function busy(state) {
+  if (!state) { $('busy').hidden = true; return; }
+  const st = typeof state === 'string' ? { text: state } : state;
+  $('busyTitle').textContent = st.title || 'Perfecting your scan';
+  $('busyText').textContent = st.text || '';
+  $('busyInfo').textContent = [busyScope, st.info].filter(Boolean).join(' · ');
+  $('busy').hidden = false;
+}
+// Lần đầu trên máy này phải tải mô hình; các lần sau trình duyệt thường đã giữ sẵn.
+function modelSeen(key) { try { return localStorage.getItem('model-' + key) === '1'; } catch (_) { return false; } }
+function modelMark(key) { try { localStorage.setItem('model-' + key, '1'); } catch (_) { /* không sao */ } }
+function modelState(key, ready, mb, working) {
+  if (ready) return working;
+  if (!modelSeen(key)) return { title: 'Getting things ready', text: 'Downloading the AI model for first use.', info: `About ${mb} MB, one time only` };
+  return { title: 'Getting things ready', text: 'Loading the AI model.' };
 }
 function freeCanvas(c) { if (c) { c.width = 0; c.height = 0; } }
 function canvasToBlob(canvas, quality) {
@@ -71,10 +87,16 @@ function rotateCanvas(src, deg) {
   ctx.drawImage(src, -src.width / 2, -src.height / 2);
   return c;
 }
-function report(err) {
+// Báo lỗi trong ứng dụng (không dùng hộp thoại của trình duyệt). retry: hàm thử lại, nếu thử lại được.
+let errorRetry = null;
+function report(err, retry) {
   console.error(err);
   busy(null);
-  alert('Something went wrong: ' + (err && err.message ? err.message : err));
+  $('errorText').textContent = err && err.message ? err.message : String(err);
+  errorRetry = typeof retry === 'function' ? retry : null;
+  $('errorRetry').hidden = !errorRetry;
+  $('errorBox').hidden = false;
+  (errorRetry ? $('errorRetry') : $('errorClose')).focus();
 }
 // Biểu tượng vẽ từ bộ dùng chung trong index.html.
 function icon(name) {
@@ -97,7 +119,7 @@ function renderHome() {
   $('startBox').hidden = n > 0;
   $('resumeInfo').textContent = n ? `${n} ${n === 1 ? 'page' : 'pages'} in progress` : '';
   countScans()
-    .then((k) => { $('libraryCount').textContent = k ? `${k} saved on this device` : 'Saved on this device'; })
+    .then((k) => { $('libraryCount').textContent = k ? `${k} saved ${k === 1 ? 'document' : 'documents'}` : 'No saved documents yet'; })
     .catch(() => { $('libraryCount').textContent = 'Not available in this browser'; });
 }
 function startNewScan() {
@@ -166,15 +188,16 @@ async function renderPage(page, workCanvas) {
   page.flattenNote = '';
   if (page.flatten) {
     try {
-      busy('Flattening the page with AI (first use downloads about 43 MB)…');
+      busy(modelState('flatten', flattenReady(), FLATTEN_MB, { text: 'Straightening your document.' }));
       flat = await flattenWithModel(workCanvas, page.corners);
+      modelMark('flatten');
     } catch (e) {
       console.error(e);
       page.flattenNote = 'AI flattening failed, so a simple 4-corner crop was used.';
     }
   }
   if (!flat) {
-    busy('Straightening the page…');
+    busy({ text: 'Straightening your document.' });
     const ex = await extractDocument(workCanvas, page.corners, { output: 'canvas' });
     if (!ex.success || !ex.output) throw new Error(ex.message || 'Could not straighten the page');
     flat = ex.output;
@@ -188,8 +211,9 @@ async function renderPage(page, workCanvas) {
 async function ensureTextMask(page, canvas) {
   if (page.textMask) return;
   try {
-    busy('Finding text areas for clean-up…');
+    busy(modelState('text', textReady(), TEXT_MB, { text: 'Finding the text on the page.' }));
     page.textMask = await detectTextMask(canvas);
+    modelMark('text');
     page.cleanNote = '';
   } catch (e) {
     console.error(e);
@@ -203,7 +227,7 @@ async function applyFilter(page, flatCanvas) {
   const flat = flatCanvas || await blobToCanvas(page.flatBlob);
   const src = rotateCanvas(flat, page.rotation);
   if (page.clean && page.filter !== 'original') await ensureTextMask(page, src);
-  busy('Enhancing text…');
+  busy({ text: 'Cleaning up the page.' });
   const out = enhance(src, page.filter, page.strength, page.boost, page.clean ? page.textMask : null);
   page.resultBlob = await canvasToBlob(out, 0.9);
   page.resultW = out.width; page.resultH = out.height;
@@ -226,9 +250,9 @@ function newPage(file) {
   };
 }
 async function processInto(page) {
-  busy('Reading photo…');
+  busy({ text: 'Reading your photo.' });
   const canvas = await loadWorkingCanvas(page.file);
-  busy('Finding page edges…');
+  busy({ text: 'Finding the page edges.' });
   let corners = null;
   corners = await detectCorners(canvas);
   page.cropNote = corners ? '' : 'Page edges were not found, so the whole photo is used. Tap “Crop” to adjust.';
@@ -240,8 +264,10 @@ let working = false;
 async function addFiles(files, replaceIdx = null) {
   if (working || !files.length) return;
   working = true;
+  let i = 0;
   try {
-    for (let i = 0; i < files.length; i++) {
+    for (; i < files.length; i++) {
+      busyScope = files.length > 1 ? `Page ${i + 1} of ${files.length}` : '';
       const page = newPage(files[i]);
       if (replaceIdx !== null) { // chụp lại: giữ các lựa chọn của trang cũ
         const old = pages[replaceIdx];
@@ -253,11 +279,16 @@ async function addFiles(files, replaceIdx = null) {
         pages[replaceIdx] = page; cur = replaceIdx;
       } else { pages.push(page); cur = pages.length - 1; }
     }
+    busyScope = '';
     busy(null);
     closeSheets();
     showReview();
-  } catch (e) { report(e); if (pages.length) showReview(); }
-  finally { working = false; }
+  } catch (e) {
+    busyScope = '';
+    const rest = files.slice(i); // thử lại từ ảnh bị lỗi; các trang đã xong vẫn giữ
+    if (pages.length) showReview();
+    report(e, () => addFiles(rest, replaceIdx));
+  } finally { working = false; }
 }
 for (const id of ['camStart', 'fileStart', 'camAdd', 'fileAdd', 'camRetake']) {
   // Safari chỉ giữ một ảnh trong ô chọn file → lấy ảnh ra ngay rồi xoá ô để chụp tiếp.
@@ -268,25 +299,29 @@ for (const id of ['camStart', 'fileStart', 'camAdd', 'fileAdd', 'camRetake']) {
   });
 }
 
-// ---------- Màn hình Xem lại ----------
+// ---------- Màn hình xem trước tài liệu ----------
+const ZOOMS = [1, 1.5, 2, 3, 4]; // 1 = thấy trọn trang
 let zoom = 1;
 function showReview() {
   if (!pages.length) { show('home'); return; }
   if (cur >= pages.length) cur = pages.length - 1;
   show('review');
   const p = pages[cur];
-  $('pageCount').textContent = `Page ${cur + 1}/${pages.length}`;
+  $('pageCount').textContent = `Page ${cur + 1} of ${pages.length}`;
   const notes = [p.cropNote, p.flattenNote, p.clean ? p.cleanNote : ''].filter(Boolean);
   $('pageNote').textContent = notes.join(' ');
   $('pageNote').className = 'note' + (notes.length ? ' warn' : '');
   $('stageImg').src = p.thumbUrl;
+  $('toolSort').disabled = pages.length < 2; // một trang thì không có gì để sắp xếp
   const strip = $('thumbs');
   strip.innerHTML = '';
   strip.hidden = pages.length < 2 || !$('sheetFilter').hidden || !$('sheetMore').hidden;
   pages.forEach((pg, i) => {
     const b = document.createElement('button');
+    b.type = 'button';
     b.className = i === cur ? 'active' : '';
     b.setAttribute('aria-label', `Page ${i + 1}`);
+    if (i === cur) b.setAttribute('aria-current', 'true');
     b.innerHTML = `<img alt=""><span>${i + 1}</span>`;
     b.querySelector('img').src = pg.thumbUrl;
     b.addEventListener('click', () => { cur = i; zoom = 1; showReview(); });
@@ -295,19 +330,37 @@ function showReview() {
   fitStage();
 }
 function fitStage() {
-  // Mức 1 = thấy trọn trang (vừa cả ngang lẫn dọc); phóng to thì cuộn được.
-  const img = $('stageImg'), box = $('stage');
+  // Trang nằm giữa vùng xem, cách mép 16px. Nếu ở mức "trọn trang" mà trang chạm tới ô phóng to
+  // ở góc dưới phải thì chừa thêm chỗ để ô đó không che nội dung.
+  const img = $('stageImg'), wrap = $('stageWrap'), box = $('stage'), ctl = $('zoomCtl');
   const iw = img.naturalWidth || 1, ih = img.naturalHeight || 1;
-  const pad = 12;
-  const fit = Math.min((box.clientWidth - pad) / iw, (box.clientHeight - pad) / ih);
+  const bw = wrap.clientWidth, bh = wrap.clientHeight, pad = 16;
+  let fit = Math.min((bw - 2 * pad) / iw, (bh - 2 * pad) / ih), reserve = 0;
+  if (zoom === 1) {
+    const right = (bw + iw * fit) / 2, bottom = (bh + ih * fit) / 2;
+    if (right > bw - pad - ctl.offsetWidth - 8 && bottom > bh - pad - ctl.offsetHeight - 8) {
+      reserve = ctl.offsetHeight + pad;
+      fit = Math.min((bw - 2 * pad) / iw, (bh - 2 * pad - reserve) / ih);
+    }
+  }
+  box.style.paddingBottom = pad + reserve + 'px';
   img.style.width = Math.max(1, Math.floor(iw * fit * zoom)) + 'px';
   box.classList.toggle('zoomed', zoom !== 1);
-  $('zoomIcon').setAttribute('href', zoom === 1 ? '#i-zoom-in' : '#i-zoom-out');
-  $('zoomBtn').setAttribute('aria-label', zoom === 1 ? 'Zoom in' : 'Fit whole page');
+  $('zoomPct').textContent = Math.round(zoom * 100) + '%';
+  $('zoomOut').disabled = zoom <= ZOOMS[0];
+  $('zoomIn').disabled = zoom >= ZOOMS[ZOOMS.length - 1];
+  $('zoomFit').disabled = zoom === 1;
+}
+function stepZoom(dir) {
+  const i = Math.max(0, ZOOMS.indexOf(zoom));
+  zoom = ZOOMS[Math.max(0, Math.min(ZOOMS.length - 1, i + dir))];
+  fitStage();
 }
 $('stageImg').addEventListener('load', fitStage);
 window.addEventListener('resize', () => { if (!$('review').hidden) fitStage(); });
-$('zoomBtn').addEventListener('click', () => { zoom = zoom === 1 ? 3 : 1; fitStage(); });
+$('zoomIn').addEventListener('click', () => stepZoom(1));
+$('zoomOut').addEventListener('click', () => stepZoom(-1));
+$('zoomFit').addEventListener('click', () => { zoom = 1; fitStage(); });
 $('homeBtn').addEventListener('click', () => { closeSheets(); show('home'); });
 $('resumeBtn').addEventListener('click', showReview);
 for (const id of ['newScanHome', 'newScanMore', 'newScanSave']) $(id).addEventListener('click', startNewScan);
@@ -323,18 +376,43 @@ $('stage').addEventListener('touchend', (e) => {
   if (next >= 0 && next < pages.length) { cur = next; showReview(); }
 }, { passive: true });
 
-// ---------- Bảng trượt lên ----------
+// ---------- Bảng công cụ (hiện ngay trên thanh công cụ; nút của bảng đang mở được đánh dấu) ----------
+function markTools() {
+  $('toolFilter').setAttribute('aria-expanded', String(!$('sheetFilter').hidden));
+  $('toolMore').setAttribute('aria-expanded', String(!$('sheetMore').hidden));
+}
 function openSheet(id) {
-  $('toolbar').hidden = true; $('thumbs').hidden = true;
+  $('thumbs').hidden = true;
   $('sheetFilter').hidden = id !== 'sheetFilter';
   $('sheetMore').hidden = id !== 'sheetMore';
+  markTools();
   fitStage();
 }
 function closeSheets() {
   $('sheetFilter').hidden = true; $('sheetMore').hidden = true;
-  $('toolbar').hidden = false;
+  markTools();
+}
+// Rời bảng Filter: nếu đã chọn "Apply to all pages" thì áp cho các trang còn lại trước.
+async function finishFilter() {
+  if ($('sheetFilter').hidden || !$('adjAll').checked || pages.length < 2) return;
+  const src = pages[cur];
+  for (let i = 0; i < pages.length; i++) {
+    if (i === cur) continue;
+    const p = pages[i];
+    Object.assign(p, { filter: src.filter, strength: src.strength, boost: src.boost, clean: src.clean });
+    busyScope = `Page ${i + 1} of ${pages.length}`;
+    await applyFilter(p, null);
+  }
+  busyScope = '';
+  busy(null);
+  $('adjAll').checked = false;
+}
+async function leaveSheets() {
+  try { await finishFilter(); } catch (e) { busyScope = ''; report(e); }
+  closeSheets();
 }
 
+// Bộ lọc
 // Bộ lọc
 function syncFilterSheet() {
   const p = pages[cur];
@@ -361,28 +439,19 @@ async function refilterCurrent() {
   setPref('filter', p.filter); setPref('clean', p.clean ? 'on' : 'off');
   try { await applyFilter(p, null); busy(null); showReview(); syncFilterSheet(); } catch (e) { report(e); }
 }
-$('toolFilter').addEventListener('click', () => { $('adjAll').checked = false; syncFilterSheet(); openSheet('sheetFilter'); });
-for (const id of ['adjStrength', 'adjBoost', 'adjClean']) $(id).addEventListener('change', refilterCurrent);
-$('filterDone').addEventListener('click', async () => {
-  try {
-    if ($('adjAll').checked && pages.length > 1) {
-      const src = pages[cur];
-      for (let i = 0; i < pages.length; i++) {
-        if (i === cur) continue;
-        const p = pages[i];
-        Object.assign(p, { filter: src.filter, strength: src.strength, boost: src.boost, clean: src.clean });
-        busy(`Applying to page ${i + 1} / ${pages.length}…`);
-        await applyFilter(p, null);
-        busy(`Applying to page ${i + 1} / ${pages.length}…`);
-      }
-      busy(null);
-    }
-    closeSheets(); showReview();
-  } catch (e) { report(e); }
+$('toolFilter').addEventListener('click', async () => {
+  if (!$('sheetFilter').hidden) { await leaveSheets(); showReview(); return; } // bấm lần nữa để đóng
+  $('adjAll').checked = false; syncFilterSheet(); openSheet('sheetFilter');
 });
+for (const id of ['adjStrength', 'adjBoost', 'adjClean']) $(id).addEventListener('change', refilterCurrent);
+$('filterDone').addEventListener('click', async () => { await leaveSheets(); showReview(); });
 
 // Khác
-$('toolMore').addEventListener('click', () => openSheet('sheetMore'));
+$('toolMore').addEventListener('click', async () => {
+  if (!$('sheetMore').hidden) { closeSheets(); showReview(); return; }
+  try { await finishFilter(); } catch (e) { busyScope = ''; report(e); return; }
+  openSheet('sheetMore');
+});
 $('moreClose').addEventListener('click', () => { closeSheets(); showReview(); });
 $('deletePage').addEventListener('click', () => {
   if (!confirm(`Delete page ${cur + 1}?`)) return;
@@ -402,9 +471,10 @@ $('toolRotate').addEventListener('click', async () => {
 // ---------- Cắt (chỉnh 4 góc) ----------
 let cropState = null; // { editor, canvas }
 $('toolCrop').addEventListener('click', async () => {
+  await leaveSheets();
   const p = pages[cur];
   try {
-    busy('Reading photo…');
+    busy({ text: 'Reading your photo.' });
     const canvas = await loadWorkingCanvas(p.file);
     show('crop');
     $('cropInfo').textContent = 'Drag the dots onto the 4 corners of the page, then tap “Done”.';
@@ -435,7 +505,7 @@ $('cropNone').addEventListener('click', () => cropState && cropState.editor.setC
 $('cropAuto').addEventListener('click', async () => {
   if (!cropState) return;
   try {
-    busy('Finding page edges…');
+    busy({ text: 'Finding the page edges.' });
     const c = await detectCorners(cropState.canvas);
     busy(null);
     if (c) cropState.editor.setCorners(c);
@@ -455,7 +525,8 @@ $('cropDone').addEventListener('click', async () => {
 });
 
 // ---------- Sắp xếp: giữ và kéo ----------
-$('toolSort').addEventListener('click', () => {
+$('toolSort').addEventListener('click', async () => {
+  await leaveSheets();
   const grid = $('sortGrid');
   grid.innerHTML = '';
   pages.forEach((p, i) => {
@@ -499,8 +570,9 @@ $('sortDone').addEventListener('click', () => {
   showReview();
 });
 
-// ---------- Lưu ----------
-let saveFormat = 'pdf', saveUrls = [], saveFiles = [];
+// ---------- Lưu tài liệu ----------
+// Một nút chính: tạo file rồi bắt đầu tải. Sau đó vẫn có đường tải / chia sẻ từng file bên dưới.
+let saveFormat = 'pdf', saveUrls = [], saveFiles = [], saveBusy = false, saveFailed = false, saveKey = '';
 function defaultName() {
   const d = new Date();
   const z = (n) => String(n).padStart(2, '0');
@@ -510,24 +582,41 @@ function cleanName() {
   const n = $('saveName').value.trim().replace(/\.(pdf|jpe?g)$/i, '').replace(/[\\/:*?"<>|]+/g, '-');
   return n || defaultName();
 }
-function resetSaveResult() {
-  $('saveKept').textContent = '';
-  saveUrls.forEach((u) => URL.revokeObjectURL(u));
-  saveUrls = []; saveFiles = [];
-  $('saveResult').hidden = true;
-  $('saveMake').hidden = false;
+// "Chữ ký" của lần tạo file: đổi tên, đổi định dạng hay đổi trang thì phải tạo lại.
+function saveSignature() { return [saveFormat, cleanName(), ...pages.map((p) => `${p.id}:${p.resultBlob.size}`)].join('|'); }
+function updateSaveForm() {
+  if (!pages.length) return;
+  const n = pages.length, files = saveFormat === 'pdf' ? 1 : n;
+  $('saveExt').textContent = saveFormat === 'pdf' ? '.pdf' : '.jpg';
+  $('sumFiles').textContent = `${files} ${files === 1 ? 'file' : 'files'}`;
+  $('sumPages').textContent = `${n} ${n === 1 ? 'page' : 'pages'}`;
+  // JPG: kích thước thật. PDF: chưa tạo thì ước lượng bằng tổng các trang (ghi rõ "about").
+  const pageBytes = pages.reduce((t, p) => t + p.resultBlob.size, 0);
+  $('sumSize').textContent = saveFiles.length ? fmtSize(saveFiles.reduce((t, f) => t + f.size, 0))
+    : saveFormat === 'pdf' ? `about ${fmtSize(pageBytes)}` : fmtSize(pageBytes);
+  $('saveGoLabel').textContent = saveBusy ? 'Preparing download…' : saveFailed ? 'Try again'
+    : saveFormat === 'pdf' ? 'Download PDF' : n === 1 ? 'Download JPG' : 'Download images';
+  $('saveGo').disabled = saveBusy;
+  $('saveGo').setAttribute('aria-busy', String(saveBusy));
 }
-$('saveBtn').addEventListener('click', () => {
+function resetSaveResult() {
+  saveUrls.forEach((u) => URL.revokeObjectURL(u));
+  saveUrls = []; saveFiles = []; saveKey = ''; saveFailed = false;
+  $('saveResult').hidden = true;
+  $('saveKept').textContent = '';
+  $('saveError').hidden = true;
+  updateSaveForm();
+}
+$('saveBtn').addEventListener('click', async () => {
+  await leaveSheets();
   $('saveName').value = defaultName();
   resetSaveResult();
   show('save');
 });
 $('saveBack').addEventListener('click', () => { resetSaveResult(); showReview(); });
 $('saveName').addEventListener('input', resetSaveResult);
-document.querySelectorAll('[data-format]').forEach((b) => b.addEventListener('click', () => {
-  saveFormat = b.dataset.format;
-  document.querySelectorAll('[data-format]').forEach((x) => x.classList.toggle('active', x === b));
-  resetSaveResult();
+document.querySelectorAll('input[name="format"]').forEach((r) => r.addEventListener('change', () => {
+  if (r.checked) { saveFormat = r.value; resetSaveResult(); }
 }));
 async function buildPdf() {
   const { jsPDF } = window.jspdf;
@@ -545,37 +634,58 @@ async function buildPdf() {
   }
   return doc.output('blob');
 }
-$('saveMake').addEventListener('click', async () => {
+async function buildFiles() {
+  saveUrls.forEach((u) => URL.revokeObjectURL(u));
+  saveUrls = [];
+  const name = cleanName();
+  if (saveFormat === 'pdf') {
+    saveFiles = [new File([await buildPdf()], name + '.pdf', { type: 'application/pdf' })];
+  } else {
+    saveFiles = pages.map((p, i) => new File([p.resultBlob],
+      pages.length === 1 ? `${name}.jpg` : `${name}-${String(i + 1).padStart(2, '0')}.jpg`, { type: 'image/jpeg' }));
+  }
+  const links = $('saveLinks');
+  links.innerHTML = '';
+  for (const f of saveFiles) {
+    const url = URL.createObjectURL(f);
+    saveUrls.push(url);
+    const a = document.createElement('a');
+    a.className = 'btn'; a.href = url; a.download = f.name;
+    const label = document.createElement('span');
+    label.className = 'mono';
+    label.textContent = f.name;
+    a.setAttribute('aria-label', `Download ${f.name}`);
+    a.append(icon('download'), label);
+    links.appendChild(a);
+  }
+  $('saveShare').hidden = !(navigator.canShare && navigator.canShare({ files: saveFiles }));
+  await keepInLibrary(name);
+}
+$('saveGo').addEventListener('click', async () => {
+  if (saveBusy) return; // đang tạo file thì không nhận thêm lần bấm
+  saveBusy = true; saveFailed = false;
+  $('saveError').hidden = true;
+  updateSaveForm();
   try {
-    busy('Creating file…');
-    resetSaveResult();
-    const name = cleanName();
-    if (saveFormat === 'pdf') {
-      saveFiles = [new File([await buildPdf()], name + '.pdf', { type: 'application/pdf' })];
+    if (saveKey !== saveSignature()) { await buildFiles(); saveKey = saveSignature(); }
+    // Một file: bắt đầu tải ngay. Nhiều ảnh: trình duyệt thường chặn tải hàng loạt, nên để người dùng
+    // tải từng ảnh hoặc chia sẻ một lượt. Không nói "đã lưu" vì trình duyệt mới chỉ bắt đầu tải.
+    if (saveFiles.length === 1) {
+      $('saveLinks').querySelector('a').click();
+      $('saveDoneText').textContent = 'Your file is ready and the download has started. If nothing happened, use the link below.';
     } else {
-      saveFiles = pages.map((p, i) => new File([p.resultBlob],
-        pages.length === 1 ? `${name}.jpg` : `${name}-${String(i + 1).padStart(2, '0')}.jpg`, { type: 'image/jpeg' }));
+      $('saveDoneText').textContent = `${saveFiles.length} images are ready. Download them one by one below, or share them together.`;
     }
-    const links = $('saveLinks');
-    links.innerHTML = '';
-    for (const f of saveFiles) {
-      const url = URL.createObjectURL(f);
-      saveUrls.push(url);
-      const a = document.createElement('a');
-      a.className = 'btn'; a.href = url; a.download = f.name;
-      const name = document.createElement('span');
-      name.textContent = `Download ${f.name}`;
-      a.append(icon('download'), name);
-      links.appendChild(a);
-    }
-    const total = saveFiles.reduce((s, f) => s + f.size, 0);
-    $('saveInfo').textContent = `${saveFiles.length} ${saveFiles.length === 1 ? 'file' : 'files'} · ${pages.length} ${pages.length === 1 ? 'page' : 'pages'} · ${(total / 1024 / 1024).toFixed(1)} MB`;
-    $('saveShare').hidden = !(navigator.canShare && navigator.canShare({ files: saveFiles }));
-    await keepInLibrary(name);
-    $('saveMake').hidden = true;
     $('saveResult').hidden = false;
-    busy(null);
-  } catch (e) { report(e); }
+  } catch (e) {
+    console.error(e);
+    saveFailed = true;
+    $('saveError').textContent = 'The file could not be created. ' + (e && e.message ? e.message : '');
+    $('saveError').hidden = false;
+  } finally {
+    saveBusy = false;
+    updateSaveForm();
+  }
 });
 $('saveShare').addEventListener('click', async () => {
   try { await navigator.share({ files: saveFiles, title: cleanName() }); }
@@ -603,11 +713,9 @@ async function keepInLibrary(name) {
     });
     requestPersistence();
     $('saveKept').textContent = 'Also kept in My scans on this device.';
-    $('saveKept').className = 'note center';
   } catch (e) {
     console.error(e);
     $('saveKept').textContent = 'Could not keep a copy in My scans. Download the file now.';
-    $('saveKept').className = 'note center warn';
   }
 }
 function fmtSize(bytes) { return bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`; }
@@ -671,6 +779,9 @@ async function showLibrary() {
 }
 $('libraryBtn').addEventListener('click', showLibrary);
 $('libraryBack').addEventListener('click', () => show('home'));
+
+$('errorClose').addEventListener('click', () => { $('errorBox').hidden = true; errorRetry = null; });
+$('errorRetry').addEventListener('click', () => { const again = errorRetry; $('errorBox').hidden = true; errorRetry = null; if (again) again(); });
 
 show('home');
 

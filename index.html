@@ -11,7 +11,7 @@
   <link rel="stylesheet" href="vendor/fonts/fonts.css">
   <title>UnIqueS Scanner</title>
   <meta name="apple-mobile-web-app-title" content="UnIqueS Scan">
-  <link rel="stylesheet" href="styles.css?v=0.13.0">
+  <link rel="stylesheet" href="styles.css?v=0.14.0">
 </head>
 <body>
   <!-- Bộ biểu tượng dùng chung (vẽ bằng nét, đổi màu theo chữ). Dùng: <svg class="icon"><use href="#i-tên"/></svg> -->
@@ -35,6 +35,8 @@
     <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></symbol>
     <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 15V3"/><path d="m7 8 5-5 5 5"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></symbol>
     <symbol id="i-check-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m8 12.5 2.8 2.8L16 9.5"/></symbol>
+    <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3 2 20h20L12 3Z"/><path d="M12 10v4"/><path d="M12 17.5v.01"/></symbol>
     <symbol id="i-folder" viewBox="0 0 24 24"><path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.5l-2-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2Z"/></symbol>
   </svg>
 
@@ -71,6 +73,7 @@
       <button id="libraryBtn" class="action library-entry" type="button">
         <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-folder"/></svg>
         <span class="txt"><span class="lbl">My scans</span><span class="sub" id="libraryCount">Saved on this device</span></span>
+        <svg class="icon trail" aria-hidden="true" focusable="false"><use href="#i-chevron-right"/></svg>
       </button>
     </div>
     <footer class="home-foot">
@@ -78,32 +81,32 @@
       <span class="foot-line">
         <a href="mailto:info@uniques.vn" aria-label="Contact us by email at info@uniques.vn">Contact</a>
         <span aria-hidden="true">·</span>
-        <span id="ver">v0.13.0</span>
+        <span id="ver">v0.14.0</span>
       </span>
     </footer>
   </main>
 
-  <!-- Screen 2: Review -->
+  <!-- Screen 2: Document preview -->
   <section id="review" class="screen" hidden>
     <header class="topbar">
-      <button id="homeBtn" class="btn" type="button"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-chevron-left"/></svg><span>Home</span></button>
-      <span id="pageCount" class="title">Page 1/1</span>
-      <button id="zoomBtn" class="btn icon-only" type="button" aria-label="Zoom in"><svg class="icon" aria-hidden="true" focusable="false"><use id="zoomIcon" href="#i-zoom-in"/></svg></button>
+      <button id="homeBtn" class="btn ghost icon-only" type="button" aria-label="Back to home"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-chevron-left"/></svg></button>
+      <div class="title-block">
+        <h1 class="title">Document preview</h1>
+        <span id="pageCount" class="subtitle">Page 1 of 1</span>
+      </div>
       <button id="saveBtn" class="btn primary" type="button">Save</button>
     </header>
     <p id="pageNote" class="note"></p>
-    <div id="stage"><img id="stageImg" alt="Scanned page"></div>
-    <div id="thumbs" class="thumbs"></div>
-
-    <nav id="toolbar" class="toolbar" aria-label="Page tools">
-      <label class="tool"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-camera"/></svg><span>Add page</span>
-        <input id="camAdd" class="visually-hidden" type="file" accept="image/*" capture="environment"></label>
-      <button class="tool" id="toolCrop" type="button"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-crop"/></svg><span>Crop</span></button>
-      <button class="tool" id="toolFilter" type="button"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-sliders"/></svg><span>Filter</span></button>
-      <button class="tool" id="toolRotate" type="button"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-rotate"/></svg><span>Rotate</span></button>
-      <button class="tool" id="toolSort" type="button"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-reorder"/></svg><span>Reorder</span></button>
-      <button class="tool" id="toolMore" type="button"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-more"/></svg><span>More</span></button>
-    </nav>
+    <div id="stageWrap" class="workspace">
+      <div id="stage"><img id="stageImg" alt="Scanned page"></div>
+      <div id="zoomCtl" class="zoom-ctl" role="group" aria-label="Zoom">
+        <button id="zoomOut" class="zbtn wide-only" type="button" aria-label="Zoom out"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-zoom-out"/></svg></button>
+        <span id="zoomPct" class="zpct wide-only">100%</span>
+        <button id="zoomIn" class="zbtn" type="button" aria-label="Zoom in"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-zoom-in"/></svg></button>
+        <button id="zoomFit" class="zbtn" type="button" aria-label="Fit page to screen"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-expand"/></svg></button>
+      </div>
+    </div>
+    <div id="thumbs" class="thumbs" role="group" aria-label="Pages"></div>
 
     <!-- Filter sheet -->
     <div id="sheetFilter" class="sheet" hidden>
@@ -131,6 +134,22 @@
         <button id="deletePage" class="action compact danger" type="button"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-trash"/></svg><span class="lbl">Delete this page</span></button>
       </div>
     </div>
+
+    <nav id="toolbar" class="toolbar" aria-label="Page tools">
+      <div class="tool-group">
+        <label class="tool"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-camera"/></svg><span>Add page</span>
+          <input id="camAdd" class="visually-hidden" type="file" accept="image/*" capture="environment"></label>
+        <button class="tool" id="toolSort" type="button"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-reorder"/></svg><span>Reorder</span></button>
+      </div>
+      <div class="tool-group">
+        <button class="tool" id="toolCrop" type="button"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-crop"/></svg><span>Crop</span></button>
+        <button class="tool" id="toolFilter" type="button" aria-expanded="false" aria-controls="sheetFilter"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-sliders"/></svg><span>Filter</span></button>
+        <button class="tool" id="toolRotate" type="button"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-rotate"/></svg><span>Rotate</span></button>
+      </div>
+      <div class="tool-group">
+        <button class="tool" id="toolMore" type="button" aria-expanded="false" aria-controls="sheetMore"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-more"/></svg><span>More</span></button>
+      </div>
+    </nav>
   </section>
 
   <!-- Crop / adjust 4 corners -->
@@ -158,45 +177,84 @@
     <div id="sortGrid" class="sort-grid"></div>
   </section>
 
-  <!-- Screen 3: Save -->
+  <!-- Screen 3: Save document -->
   <section id="save" class="screen" hidden>
     <header class="topbar">
-      <button id="saveBack" class="btn" type="button"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-chevron-left"/></svg><span>Back</span></button>
-      <span class="title">Save</span>
+      <button id="saveBack" class="btn ghost icon-only" type="button" aria-label="Back to document preview"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-chevron-left"/></svg></button>
+      <h1 class="title">Save document</h1>
     </header>
     <div class="save-body">
-      <label>File name
-        <input id="saveName" type="text" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
-      <div class="chips" id="formatChips" role="group" aria-label="File format">
-        <button class="chip active" data-format="pdf" type="button">PDF · one file</button>
-        <button class="chip" data-format="jpg" type="button">JPG · one per page</button>
+      <div class="field">
+        <label for="saveName">File name</label>
+        <div class="input-group">
+          <input id="saveName" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="saveExt">
+          <span id="saveExt" class="suffix">.pdf</span>
+        </div>
       </div>
-      <button id="saveMake" class="btn primary big" type="button">Create file</button>
+      <fieldset class="field options">
+        <legend>File format</legend>
+        <label class="option">
+          <input class="visually-hidden" type="radio" name="format" value="pdf" checked>
+          <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-file"/></svg>
+          <span class="txt"><span class="lbl">PDF document</span><span class="sub">All pages in a single file</span></span>
+          <span class="radio" aria-hidden="true"></span>
+        </label>
+        <label class="option">
+          <input class="visually-hidden" type="radio" name="format" value="jpg">
+          <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-image"/></svg>
+          <span class="txt"><span class="lbl">JPG images</span><span class="sub">One image for each page</span></span>
+          <span class="radio" aria-hidden="true"></span>
+        </label>
+      </fieldset>
       <div id="saveResult" hidden>
-        <img class="mascot-done" src="brand/mascot.png" alt="" width="480" height="470">
-        <p class="save-ok"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-check-circle"/></svg><span id="saveInfo"></span></p>
-        <p id="saveKept" class="note center"></p>
-        <button id="saveShare" class="btn primary big" type="button" hidden><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-share"/></svg><span>Share / Save to Files</span></button>
+        <p class="save-ok"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-check-circle"/></svg><span id="saveDoneText"></span></p>
+        <p id="saveKept" class="save-kept"></p>
         <div id="saveLinks" class="links"></div>
+        <button id="saveShare" class="btn big" type="button" hidden><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-share"/></svg><span>Share / Save to Files</span></button>
         <button id="newScanSave" class="btn big" type="button">Start a new scan</button>
       </div>
+    </div>
+    <div class="save-foot">
+      <p id="saveError" class="note warn" role="alert" hidden></p>
+      <p class="summary"><span id="sumFiles"></span><span aria-hidden="true">·</span><span id="sumPages"></span><span aria-hidden="true">·</span><span id="sumSize" class="mono"></span></p>
+      <button id="saveGo" class="btn primary big" type="button"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-download"/></svg><span id="saveGoLabel">Download PDF</span></button>
     </div>
   </section>
 
   <!-- My scans: finished files kept on this device -->
   <section id="library" class="screen" hidden>
     <header class="topbar">
-      <button id="libraryBack" class="btn" type="button"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-chevron-left"/></svg><span>Home</span></button>
-      <span class="title">My scans</span>
+      <button id="libraryBack" class="btn ghost icon-only" type="button" aria-label="Back to home"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-chevron-left"/></svg></button>
+      <h1 class="title">My scans</h1>
     </header>
     <p class="note">Kept only on this device, in this browser. Nothing is uploaded.</p>
     <p id="libraryEmpty" class="empty" hidden>No saved scans yet. Files you create are kept here automatically.</p>
     <ul id="libraryList" class="library-list"></ul>
   </section>
 
-  <div id="busy" role="status" aria-live="polite" hidden><img class="mascot-wait" src="brand/mascot.png" alt="" width="480" height="470"><div class="wait-bar"><i></i></div><p id="busyText">Working…</p></div>
+  <!-- Màn hình chờ xử lý: linh vật, tiêu đề ngắn, mô tả, thanh tiến trình, thông tin phụ -->
+  <div id="busy" hidden>
+    <img class="mascot-wait" src="brand/mascot.png" alt="" width="480" height="470">
+    <div class="busy-text" role="status" aria-live="polite">
+      <h2 id="busyTitle">Perfecting your scan</h2>
+      <p id="busyText"></p>
+    </div>
+    <div class="wait-bar" role="progressbar" aria-label="Working"><i></i></div>
+    <p id="busyInfo" class="busy-info"></p>
+  </div>
+
+  <!-- Báo lỗi: nói rõ chuyện gì xảy ra, có nút thử lại khi thử lại được -->
+  <div id="errorBox" class="error-box" role="alertdialog" aria-modal="true" aria-labelledby="errorTitle" aria-describedby="errorText" hidden>
+    <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-alert"/></svg>
+    <h2 id="errorTitle">Something went wrong</h2>
+    <p id="errorText"></p>
+    <div class="error-actions">
+      <button id="errorRetry" class="btn primary big" type="button">Try again</button>
+      <button id="errorClose" class="btn big" type="button">Close</button>
+    </div>
+  </div>
 
   <script src="vendor/jspdf.umd.min.js"></script>
-  <script type="module" src="app.js?v=0.13.0"></script>
+  <script type="module" src="app.js?v=0.14.0"></script>
 </body>
 </html>
