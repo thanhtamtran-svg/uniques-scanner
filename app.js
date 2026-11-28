@@ -2,10 +2,10 @@
 // Chụp xong máy tự tìm mép, làm phẳng, làm sạch, làm rõ chữ; chỉnh sửa là tuỳ chọn.
 // Mọi xử lý chạy trong trình duyệt; không gửi ảnh đi đâu.
 import { scanDocument, extractDocument, createCornerEditor } from './vendor/scanic/scanic.js';
-import { enhance } from './enhance.js?v=0.14.0';
-import { dewarp, isReady as flattenReady, DOWNLOAD_MB as FLATTEN_MB } from './dewarp.js?v=0.14.0';
-import { detectTextMask, isReady as textReady, DOWNLOAD_MB as TEXT_MB } from './textmask.js?v=0.14.0';
-import { addScan, listScans, countScans, deleteScan, requestPersistence } from './library.js?v=0.14.0';
+import { enhance } from './enhance.js?v=0.15.0';
+import { dewarp, isReady as flattenReady, DOWNLOAD_MB as FLATTEN_MB } from './dewarp.js?v=0.15.0';
+import { detectTextMask, isReady as textReady, DOWNLOAD_MB as TEXT_MB } from './textmask.js?v=0.15.0';
+import { addScan, listScans, countScans, deleteScan, requestPersistence } from './library.js?v=0.15.0';
 
 // iOS Safari giới hạn diện tích một canvas (~16,7 triệu điểm ảnh). Giữ cạnh dài <= 4096
 // (ảnh 12 MP của iPhone giữ nguyên; ảnh 24/48 MP được thu nhỏ), vẫn đủ cho A4 ở 300 DPI.
@@ -16,6 +16,13 @@ const $ = (id) => document.getElementById(id);
 const pages = [];
 let cur = 0;       // trang đang xem
 let nextId = 1;
+// unsaved = co trang da quet / da sua ma chua tao file. Dung de canh bao khi dong hoac tai lai trang.
+let unsaved = false;
+window.addEventListener('beforeunload', (e) => {
+  if (!pages.length || !unsaved) return;
+  e.preventDefault();
+  e.returnValue = ''; // trinh duyet tu hien cau hoi cua no; khong tuy bien duoc loi van
+});
 
 // ---------- Tiện ích ----------
 // Màn hình chờ: busy(null) để tắt; busy('mô tả') hoặc busy({ title, text, info }).
@@ -126,7 +133,7 @@ function startNewScan() {
   const n = pages.length;
   if (n && !confirm(`Start a new scan? The current ${n === 1 ? 'page' : n + ' pages'} will be discarded.`)) return;
   for (const p of pages) if (p.thumbUrl) URL.revokeObjectURL(p.thumbUrl);
-  pages.length = 0; cur = 0; zoom = 1;
+  pages.length = 0; cur = 0; zoom = 1; unsaved = false;
   closeSheets();
   resetSaveResult();
   show('home');
@@ -233,6 +240,7 @@ async function applyFilter(page, flatCanvas) {
   page.resultW = out.width; page.resultH = out.height;
   if (page.thumbUrl) URL.revokeObjectURL(page.thumbUrl);
   page.thumbUrl = URL.createObjectURL(page.resultBlob);
+  unsaved = true;
   if (out !== src) freeCanvas(out);
   if (src !== flat) freeCanvas(src);
   if (!flatCanvas) freeCanvas(flat);
@@ -456,6 +464,7 @@ $('moreClose').addEventListener('click', () => { closeSheets(); showReview(); })
 $('deletePage').addEventListener('click', () => {
   if (!confirm(`Delete page ${cur + 1}?`)) return;
   const [gone] = pages.splice(cur, 1);
+  unsaved = pages.length > 0;
   if (gone.thumbUrl) URL.revokeObjectURL(gone.thumbUrl);
   closeSheets(); showReview();
 });
@@ -566,6 +575,7 @@ $('sortDone').addEventListener('click', () => {
   const curId = pages[cur].id;
   const order = [...$('sortGrid').children].map((el) => Number(el.dataset.id));
   pages.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
+  unsaved = true;
   cur = pages.findIndex((p) => p.id === curId);
   showReview();
 });
@@ -660,6 +670,7 @@ async function buildFiles() {
   }
   $('saveShare').hidden = !(navigator.canShare && navigator.canShare({ files: saveFiles }));
   await keepInLibrary(name);
+  unsaved = false; // file da duoc tao (va cat vao My scans)
 }
 $('saveGo').addEventListener('click', async () => {
   if (saveBusy) return; // đang tạo file thì không nhận thêm lần bấm
@@ -786,4 +797,4 @@ $('errorRetry').addEventListener('click', () => { const again = errorRetry; $('e
 show('home');
 
 // Dùng khi kiểm thử trên máy tính (đưa ảnh mẫu vào mà không cần camera).
-window.__scanner = { addFiles, pages, enhance, get cur() { return cur; }, get saveFiles() { return saveFiles; } };
+window.__scanner = { addFiles, pages, enhance, get cur() { return cur; }, get saveFiles() { return saveFiles; }, get unsaved() { return unsaved; } };
