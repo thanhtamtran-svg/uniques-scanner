@@ -21,6 +21,28 @@ function filter1D(src, n, r, isMax, P, G, Hh, out) {
   }
 }
 
+// Trung bình trượt theo chiều DỌC, đi theo từng hàng thay vì từng cột: đọc bộ nhớ liền mạch nên nhanh hơn
+// nhiều trên ảnh lớn. Phép tính cho mỗi cột giữ đúng thứ tự như cách đi theo cột, nên kết quả giống hệt.
+// Vì ghi đè tại chỗ, phải giữ bản gốc của r+1 hàng gần nhất (cần khi trừ hàng vừa ra khỏi cửa sổ).
+function boxCols(img, w, h, r) {
+  const k = 2 * r + 1, R1 = r + 1;
+  const acc = new Float64Array(w), ring = new Float32Array(R1 * w);
+  for (let i = -r; i <= r; i++) {
+    const o = (i < 0 ? 0 : i >= h ? h - 1 : i) * w;
+    for (let x = 0; x < w; x++) acc[x] += img[o + x];
+  }
+  for (let y = 0; y < h; y++) {
+    const o = y * w, keep = (y % R1) * w;
+    const add = (y + r + 1 >= h ? h - 1 : y + r + 1) * w;       // hàng sắp vào cửa sổ (chưa bị ghi đè, trừ ở hàng cuối — khi đó không còn dùng nữa)
+    const rem = ((y - r < 0 ? 0 : y - r) % R1) * w;               // hàng sắp ra khỏi cửa sổ: lấy từ bản gốc đã giữ
+    for (let x = 0; x < w; x++) {
+      ring[keep + x] = img[o + x];
+      img[o + x] = acc[x] / k;
+    }
+    if (y < h - 1) for (let x = 0; x < w; x++) acc[x] += img[add + x] - ring[rem + x];
+  }
+}
+
 // Lọc 2 chiều tách thành hàng rồi cột. op: 'max' | 'min' | 'box'
 function filter2D(img, w, h, r, op) {
   const L = Math.max(w, h) + 2 * r + 2;
@@ -43,6 +65,7 @@ function filter2D(img, w, h, r, op) {
     run(w);
     for (let x = 0; x < w; x++) img[o + x] = out[x];
   }
+  if (op === 'box') { boxCols(img, w, h, r); return; }
   for (let x = 0; x < w; x++) {
     for (let y = 0; y < h; y++) line[y] = img[y * w + x];
     run(h);
@@ -145,41 +168,50 @@ export function enhanceData(data, w, h, mode, strength = 0.5, boost = 0, mask = 
   }
   filter2D(bg, w2, h2, Math.max(2, r >> 1), 'box');
 
-  const v = new Float32Array(n); // 1 = giấy trắng
+  // v: 1 = giấy trắng. Dùng lại chính vùng nhớ của ảnh xám (sau bước này không cần ảnh xám nữa) để đỡ
+  // một mảng lớn bằng cả ảnh — quan trọng với bộ nhớ của iPhone.
+  const v = gray;
   const paper = mode === 'color' ? new Float32Array(n) : null; // độ sáng giấy tại từng điểm (cho bộ lọc màu)
+  // Hệ số nội suy theo cột giống nhau ở mọi hàng: tính một lần.
+  const XA = new Int32Array(w), XB = new Int32Array(w), TX = new Float64Array(w);
+  for (let x = 0; x < w; x++) {
+    let fx = (x + 0.5) / 2 - 0.5; if (fx < 0) fx = 0;
+    let xa = fx | 0; if (xa > w2 - 1) xa = w2 - 1;
+    XA[x] = xa; XB[x] = Math.min(xa + 1, w2 - 1); TX[x] = Math.min(1, fx - xa);
+  }
   for (let y = 0; y < h; y++) {
     let fy = (y + 0.5) / 2 - 0.5; if (fy < 0) fy = 0;
     let ya = fy | 0; if (ya > h2 - 1) ya = h2 - 1;
     const yb = Math.min(ya + 1, h2 - 1), ty = Math.min(1, fy - ya);
+    const ra = ya * w2, rb = yb * w2, o = y * w;
     for (let x = 0; x < w; x++) {
-      let fx = (x + 0.5) / 2 - 0.5; if (fx < 0) fx = 0;
-      let xa = fx | 0; if (xa > w2 - 1) xa = w2 - 1;
-      const xb = Math.min(xa + 1, w2 - 1), tx = Math.min(1, fx - xa);
+      const xa = XA[x], xb = XB[x], tx = TX[x];
       const b = Math.max(8,
-        (bg[ya * w2 + xa] * (1 - tx) + bg[ya * w2 + xb] * tx) * (1 - ty) +
-        (bg[yb * w2 + xa] * (1 - tx) + bg[yb * w2 + xb] * tx) * ty);
-      v[y * w + x] = Math.min(1.1, gray[y * w + x] / b);
-      if (paper) paper[y * w + x] = b;
+        (bg[ra + xa] * (1 - tx) + bg[ra + xb] * tx) * (1 - ty) +
+        (bg[rb + xa] * (1 - tx) + bg[rb + xb] * tx) * ty);
+      v[o + x] = Math.min(1.1, gray[o + x] / b);
+      if (paper) paper[o + x] = b;
     }
   }
   const before = paper ? v.slice() : null; // để biết bước làm sạch đã đẩy điểm nào về trắng, bao nhiêu
 
   // 1a) Có bản đồ chữ: lấy trọng số "là chữ" cho từng điểm và làm sạch chỗ không phải chữ.
-  let tw = null;
+  // Vị trí cột tương ứng trong bản đồ chữ (bản đồ nhỏ hơn ảnh): tính một lần, dùng ở cả hai bước dưới.
+  let MX = null;
   if (mask) {
+    MX = new Int32Array(w);
+    for (let x = 0; x < w; x++) MX[x] = Math.min(mask.w - 1, ((x + 0.5) * mask.w / w) | 0);
     // Mảng đậm và dày (logo, con dấu, hình) được bảo vệ: đo mật độ điểm đậm quanh mỗi điểm.
     const dense = new Float32Array(n);
     for (let i = 0; i < n; i++) dense[i] = v[i] < 0.4 ? 1 : 0;
     filter2D(dense, w, h, Math.max(4, Math.round(Math.min(w, h) / 45)), 'box');
     const edgeX = Math.round(w * 0.02), edgeY = Math.round(h * 0.012);
-    tw = new Float32Array(n);
     for (let y = 0; y < h; y++) {
       const my = Math.min(mask.h - 1, ((y + 0.5) * mask.h / h) | 0) * mask.w;
       const nearEdgeY = y < edgeY || y >= h - edgeY;
       for (let x = 0; x < w; x++) {
-        const t = mask.data[my + Math.min(mask.w - 1, ((x + 0.5) * mask.w / w) | 0)];
+        const t = mask.data[my + MX[x]];
         const i = y * w + x;
-        tw[i] = t;
         if (t >= 1) continue;
         // Khong lam sach tren mang in dam / co mau (dai tieu de, logo, anh), ke ca khi no cham mep giay.
         const pw = isPaper[Math.min(h2 - 1, y >> 1) * w2 + Math.min(w2 - 1, x >> 1)];
@@ -213,15 +245,22 @@ export function enhanceData(data, w, h, mode, strength = 0.5, boost = 0, mask = 
     const fine = v.slice();
     filter2D(fine, w, h, Math.max(3, Math.round(Math.min(w, h) / 110)), 'box');
     const TARGET = 0.75, maxGain = 1 + 5 * boost;
-    for (let i = 0; i < n; i++) {
-      const depth = 1 - ink[i];                       // 0 = không có mực, 1 = đen hẳn
-      let wgt = (depth - 0.10) / 0.12;                // dưới 10% coi như không có chữ
-      wgt = wgt < 0 ? 0 : wgt > 1 ? 1 : wgt;
-      if (tw) wgt = tw[i];                            // đã biết chỗ nào là chữ thì tin bản đồ chữ
-      let g = TARGET / Math.max(depth, 0.05);
-      g = g < 1 ? 1 : g > maxGain ? maxGain : g;
-      const stroke = fine[i] - v[i];                  // > 0 ở nét chữ mảnh
-      if (stroke > 0) v[i] -= (g - 1) * wgt * stroke;
+    for (let y = 0, i = 0; y < h; y++) {
+      const my = mask ? Math.min(mask.h - 1, ((y + 0.5) * mask.h / h) | 0) * mask.w : 0;
+      for (let x = 0; x < w; x++, i++) {
+        const stroke = fine[i] - v[i];                  // > 0 ở nét chữ mảnh
+        if (!(stroke > 0)) continue;
+        const depth = 1 - ink[i];                       // 0 = không có mực, 1 = đen hẳn
+        let wgt;
+        if (mask) wgt = mask.data[my + MX[x]];          // đã biết chỗ nào là chữ thì tin bản đồ chữ
+        else {
+          wgt = (depth - 0.10) / 0.12;                  // dưới 10% coi như không có chữ
+          wgt = wgt < 0 ? 0 : wgt > 1 ? 1 : wgt;
+        }
+        let g = TARGET / Math.max(depth, 0.05);
+        g = g < 1 ? 1 : g > maxGain ? maxGain : g;
+        v[i] -= (g - 1) * wgt * stroke;
+      }
     }
   }
 
@@ -235,13 +274,24 @@ export function enhanceData(data, w, h, mode, strength = 0.5, boost = 0, mask = 
   const black = 0.15 + 0.35 * strength; // tối hơn mức này → đen hẳn
   const gamma = 1 + 0.6 * strength;
   const cBlack = 0.03 + 0.12 * strength, cWhite = 0.99 - 0.14 * strength; // riêng cho bộ lọc màu
+  if (mode === 'bw') {
+    // Đen / trắng: t^gamma < 0,5 tương đương t < 0,5^(1/gamma), nên không cần tính luỹ thừa cho từng điểm.
+    // Sát ngưỡng (hiếm) thì tính đúng như cũ để kết quả không lệch một điểm nào.
+    const thr = Math.pow(0.5, 1 / gamma);
+    for (let i = 0, p = 0; i < n; i++, p += 4) {
+      let t = (v[i] + amount * (v[i] - m[i]) - black) / (white - black);
+      t = t < 0 ? 0 : t > 1 ? 1 : t;
+      const d = t - thr;
+      const dark = d > 1e-9 ? false : d < -1e-9 ? true : Math.pow(t, gamma) < 0.5;
+      data[p] = data[p + 1] = data[p + 2] = dark ? 0 : 255;
+    }
+    return;
+  }
   for (let i = 0, p = 0; i < n; i++, p += 4) {
     let t = (v[i] + amount * (v[i] - m[i]) - black) / (white - black);
     t = t < 0 ? 0 : t > 1 ? 1 : t;
     t = Math.pow(t, gamma);
-    if (mode === 'bw') {
-      data[p] = data[p + 1] = data[p + 2] = t < 0.5 ? 0 : 255;
-    } else if (mode === 'color') {
+    if (mode === 'color') {
       // Bộ lọc màu: chia từng kênh màu cho độ sáng giấy tại chỗ (hết bóng, giấy về trắng) rồi kéo
       // tương phản nhẹ. Không ép về đen như bộ lọc chữ, để mảng màu in trên giấy giữ đúng màu.
       const b0 = before[i];

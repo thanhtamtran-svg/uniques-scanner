@@ -56,15 +56,22 @@ export function applyGrid(canvas, grid) {
   const outImg = new ImageData(w, h);
   const o = outImg.data;
   const G = GW * GH;
+  // Vị trí trên lưới theo cột giống nhau ở mọi hàng: tính một lần (cùng công thức, nên kết quả không đổi).
+  const X0 = new Int32Array(w), TX = new Float64Array(w);
+  for (let x = 0; x < w; x++) {
+    const gx = (x / (w - 1)) * (GW - 1);
+    let x0 = gx | 0; if (x0 > GW - 2) x0 = GW - 2;
+    X0[x] = x0; TX[x] = gx - x0;
+  }
+  const w4 = w * 4;
   for (let y = 0; y < h; y++) {
     const gy = (y / (h - 1)) * (GH - 1);
     let y0 = gy | 0; if (y0 > GH - 2) y0 = GH - 2;
-    const ty = gy - y0;
-    for (let x = 0; x < w; x++) {
-      const gx = (x / (w - 1)) * (GW - 1);
-      let x0 = gx | 0; if (x0 > GW - 2) x0 = GW - 2;
-      const tx = gx - x0;
-      const i00 = y0 * GW + x0, i01 = i00 + 1, i10 = i00 + GW, i11 = i10 + 1;
+    const ty = gy - y0, row = y0 * GW;
+    let q = y * w4;
+    for (let x = 0; x < w; x++, q += 4) {
+      const tx = TX[x];
+      const i00 = row + X0[x], i01 = i00 + 1, i10 = i00 + GW, i11 = i10 + 1;
       const mx = (grid[i00] * (1 - tx) + grid[i01] * tx) * (1 - ty) + (grid[i10] * (1 - tx) + grid[i11] * tx) * ty;
       const my = (grid[G + i00] * (1 - tx) + grid[G + i01] * tx) * (1 - ty) + (grid[G + i10] * (1 - tx) + grid[G + i11] * tx) * ty;
       let sx = ((mx + 1) / 2) * (w - 1), sy = ((my + 1) / 2) * (h - 1);
@@ -74,11 +81,10 @@ export function applyGrid(canvas, grid) {
       if (xa > w - 2) xa = Math.max(0, w - 2);
       if (ya > h - 2) ya = Math.max(0, h - 2);
       const fx = sx - xa, fy = sy - ya;
-      const p00 = (ya * w + xa) * 4, p01 = p00 + 4, p10 = p00 + w * 4, p11 = p10 + 4;
-      const q = (y * w + x) * 4;
-      for (let c = 0; c < 3; c++) {
-        o[q + c] = (s[p00 + c] * (1 - fx) + s[p01 + c] * fx) * (1 - fy) + (s[p10 + c] * (1 - fx) + s[p11 + c] * fx) * fy;
-      }
+      const p00 = (ya * w + xa) * 4, p01 = p00 + 4, p10 = p00 + w4, p11 = p10 + 4;
+      o[q] = (s[p00] * (1 - fx) + s[p01] * fx) * (1 - fy) + (s[p10] * (1 - fx) + s[p11] * fx) * fy;
+      o[q + 1] = (s[p00 + 1] * (1 - fx) + s[p01 + 1] * fx) * (1 - fy) + (s[p10 + 1] * (1 - fx) + s[p11 + 1] * fx) * fy;
+      o[q + 2] = (s[p00 + 2] * (1 - fx) + s[p01 + 2] * fx) * (1 - fy) + (s[p10 + 2] * (1 - fx) + s[p11 + 2] * fx) * fy;
       o[q + 3] = 255;
     }
   }
