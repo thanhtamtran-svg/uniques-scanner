@@ -253,6 +253,7 @@ label.check input { width: 24px; height: 24px; flex: none; margin: 0; }
 .save-ok .icon { width: 20px; height: 20px; color: var(--success); }
 .save-kept { font-size: 13px; line-height: 20px; color: var(--muted); }
 .save-kept:empty { display: none; }
+.save-hint { text-align: center; }
 .links { display: grid; gap: 8px; }
 .links .btn { width: 100%; min-height: 48px; padding: 8px 16px; white-space: normal; overflow-wrap: anywhere; justify-content: flex-start; text-align: left; font-weight: 400; font-size: 14px; }
 .links .btn span { min-width: 0; }

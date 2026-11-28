@@ -2,10 +2,10 @@
 // Chụp xong máy tự tìm mép, làm phẳng, làm sạch, làm rõ chữ; chỉnh sửa là tuỳ chọn.
 // Mọi xử lý chạy trong trình duyệt; không gửi ảnh đi đâu.
 import { scanDocument, extractDocument, createCornerEditor } from './vendor/scanic/scanic.js';
-import { enhance } from './enhance.js?v=0.18.2';
-import { dewarp, isReady as flattenReady, DOWNLOAD_MB as FLATTEN_MB } from './dewarp.js?v=0.18.2';
-import { detectTextMask, isReady as textReady, DOWNLOAD_MB as TEXT_MB } from './textmask.js?v=0.18.2';
-import { addScan, listScans, countScans, deleteScan, requestPersistence } from './library.js?v=0.18.2';
+import { enhance } from './enhance.js?v=0.19.0';
+import { dewarp, isReady as flattenReady, DOWNLOAD_MB as FLATTEN_MB } from './dewarp.js?v=0.19.0';
+import { detectTextMask, isReady as textReady, DOWNLOAD_MB as TEXT_MB } from './textmask.js?v=0.19.0';
+import { addScan, listScans, countScans, deleteScan, requestPersistence } from './library.js?v=0.19.0';
 
 // iOS Safari giới hạn diện tích một canvas (~16,7 triệu điểm ảnh). Giữ cạnh dài <= 4096
 // (ảnh 12 MP của iPhone giữ nguyên; ảnh 24/48 MP được thu nhỏ), vẫn đủ cho A4 ở 300 DPI.
@@ -139,6 +139,7 @@ function startNewScan() {
   if (n && !confirm(`Start a new scan? The current ${n === 1 ? 'page' : n + ' pages'} will be discarded.`)) return;
   for (const p of pages) if (p.thumbUrl) URL.revokeObjectURL(p.thumbUrl);
   pages.length = 0; cur = 0; zoom = 1; unsaved = false; sessionFilter = DEFAULT_FILTER;
+  sessionName = ''; saveFormat = null; formatChosen = false; pdfCache = { key: '', blob: null, promise: null };
   closeSheets();
   resetSaveResult();
   show('home');
@@ -595,44 +596,97 @@ $('sortDone').addEventListener('click', () => {
 });
 
 // ---------- Lưu tài liệu ----------
-// Một nút chính: tạo file rồi bắt đầu tải. Sau đó vẫn có đường tải / chia sẻ từng file bên dưới.
-let saveFormat = 'pdf', saveUrls = [], saveFiles = [], saveBusy = false, saveFailed = false, saveKey = '';
+// Màn hình lưu (U19): hai định dạng (PDF, JPG); cách giao file tự chọn theo máy.
+//  - Điện thoại (chia sẻ được file + dùng ngón tay): mở bảng chia sẻ của máy.
+//  - Máy tính: tải về qua trình duyệt.
+// Ba việc độc lập: tạo file, cất một bản vào My scans, giao file ra ngoài.
+let saveFormat = null, saveUrls = [], saveFiles = [], saveBusy = false, saveFailed = false, saveKey = '';
+let sessionName = '';                                   // tên của lượt quét này; giữ tới khi bắt đầu lượt mới
+let formatChosen = false;                               // người dùng đã tự chọn định dạng trong lượt quét này chưa
+let pdfCache = { key: '', blob: null, promise: null };  // PDF đã tạo, dùng lại khi các trang không đổi
 function defaultName() {
   const d = new Date();
   const z = (n) => String(n).padStart(2, '0');
-  return `scan-${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}-${z(d.getHours())}${z(d.getMinutes())}`;
+  return `Scan_${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}_${z(d.getHours())}${z(d.getMinutes())}`;
 }
 function cleanName() {
   const n = $('saveName').value.trim().replace(/\.(pdf|jpe?g)$/i, '').replace(/[\\/:*?"<>|]+/g, '-');
   return n || defaultName();
 }
-// "Chữ ký" của lần tạo file: đổi tên, đổi định dạng hay đổi trang thì phải tạo lại.
-function saveSignature() { return [saveFormat, cleanName(), ...pages.map((p) => `${p.id}:${p.resultBlob.size}`)].join('|'); }
+function canShareFiles() {
+  try { return !!(navigator.share && navigator.canShare && navigator.canShare({ files: [new File([new Blob(['x'])], 'x.jpg', { type: 'image/jpeg' })] })); }
+  catch (_) { return false; }
+}
+// Không dựa vào bề rộng màn hình: "điện thoại" = chia sẻ được file VÀ dùng ngón tay là chính (không có chuột).
+function deliveryMode() {
+  const touch = matchMedia('(pointer: coarse)').matches && !matchMedia('(hover: hover)').matches;
+  return touch && canShareFiles() ? 'share' : 'download';
+}
+// Chữ "Save to Photos" chỉ dùng trên iPhone / iPad, nơi bảng chia sẻ có "Save Image".
+function isApplePhone() {
+  return /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+}
+function contentKey() { return pages.map((p) => `${p.id}:${p.resultBlob.size}`).join('|'); }
+// "Chữ ký" của lần lưu: đổi tên, đổi định dạng hay đổi trang thì là một lần lưu khác.
+function saveSignature() { return [saveFormat, cleanName(), contentKey()].join('|'); }
+function pdfReady() { return !!pdfCache.blob && pdfCache.key === contentKey(); }
+function ensurePdf() {
+  const key = contentKey();
+  if (pdfCache.key !== key) {
+    const c = { key, blob: null, promise: null };
+    c.promise = buildPdf().then((blob) => { c.blob = blob; return blob; });
+    c.promise.catch(() => { if (pdfCache === c) pdfCache = { key: '', blob: null, promise: null }; });
+    pdfCache = c;
+  }
+  return pdfCache.promise;
+}
+function jpgFiles(name) {
+  return pages.map((p, i) => new File([p.resultBlob],
+    pages.length === 1 ? `${name}.jpg` : `${name}-${String(i + 1).padStart(2, '0')}.jpg`, { type: 'image/jpeg' }));
+}
+// File sẵn có NGAY (không chờ): JPG luôn có; PDF chỉ có khi đã tạo xong. Cần cho bảng chia sẻ,
+// vì Safari chỉ cho mở bảng chia sẻ ngay trong lần bấm.
+function filesNow(name) {
+  if (saveFormat === 'jpg') return jpgFiles(name);
+  return pdfReady() ? [new File([pdfCache.blob], name + '.pdf', { type: 'application/pdf' })] : null;
+}
+async function filesWhenReady(name) {
+  if (saveFormat === 'jpg') return jpgFiles(name);
+  return [new File([await ensurePdf()], name + '.pdf', { type: 'application/pdf' })];
+}
+// Điện thoại + PDF: tạo sẵn PDF khi mở màn hình / chọn thẻ PDF, để lúc bấm nút là mở được bảng chia sẻ ngay.
+function prepareForShare() {
+  if (!pages.length || saveFormat !== 'pdf' || deliveryMode() !== 'share' || pdfReady()) return;
+  updateSaveForm();
+  ensurePdf().then(() => updateSaveForm(), (e) => {
+    console.error(e);
+    saveFailed = true;
+    $('saveError').textContent = 'The file could not be created. ' + (e && e.message ? e.message : '');
+    $('saveError').hidden = false;
+    updateSaveForm();
+  });
+}
 function updateSaveForm() {
-  if (!pages.length) return;
-  const n = pages.length, files = saveFormat === 'pdf' ? 1 : n;
-  $('saveExt').textContent = saveFormat === 'pdf' ? '.pdf' : '.jpg';
+  if (!pages.length || !saveFormat) return;
+  const n = pages.length, pdf = saveFormat === 'pdf', files = pdf ? 1 : n;
+  const mode = deliveryMode();
+  const waitingPdf = mode === 'share' && pdf && !pdfReady() && !saveFailed && !saveBusy;
+  $('saveExt').textContent = pdf ? '.pdf' : '.jpg';
   $('sumFiles').textContent = `${files} ${files === 1 ? 'file' : 'files'}`;
   $('sumPages').textContent = `${n} ${n === 1 ? 'page' : 'pages'}`;
   // JPG: kích thước thật. PDF: chưa tạo thì ước lượng bằng tổng các trang (ghi rõ "about").
   const pageBytes = pages.reduce((t, p) => t + p.resultBlob.size, 0);
-  $('sumSize').textContent = saveFiles.length ? fmtSize(saveFiles.reduce((t, f) => t + f.size, 0))
-    : saveFormat === 'pdf' ? `about ${fmtSize(pageBytes)}` : fmtSize(pageBytes);
-  $('saveGoLabel').textContent = saveBusy ? 'Preparing download…' : saveFailed ? 'Try again'
-    : saveFormat === 'pdf' ? 'Download PDF' : saveFormat === 'photos' ? 'Save to Photos' : n === 1 ? 'Download JPG' : 'Download images';
-  $('saveGo').disabled = saveBusy;
-  $('saveGo').setAttribute('aria-busy', String(saveBusy));
-}
-// Trang web không được ghi thẳng vào ứng dụng Ảnh của iPhone. Đường duy nhất là mở bảng chia sẻ
-// của máy với các ảnh JPG; ở đó người dùng bấm "Save Image". Chỉ hiện lựa chọn này khi máy chia sẻ được file ảnh.
-function jpgFiles() {
-  const name = cleanName();
-  return pages.map((p, i) => new File([p.resultBlob],
-    pages.length === 1 ? `${name}.jpg` : `${name}-${String(i + 1).padStart(2, '0')}.jpg`, { type: 'image/jpeg' }));
-}
-function canSharePhotos() {
-  try { return !!(navigator.share && navigator.canShare && navigator.canShare({ files: [new File([new Blob(['x'])], 'x.jpg', { type: 'image/jpeg' })] })); }
-  catch (_) { return false; }
+  $('sumSize').textContent = !pdf ? fmtSize(pageBytes) : pdfReady() ? fmtSize(pdfCache.blob.size) : `about ${fmtSize(pageBytes)}`;
+  $('saveGoLabel').textContent = saveBusy ? 'Getting your files ready…' : saveFailed ? 'Try again'
+    : waitingPdf ? 'Creating PDF…'
+    : mode === 'share' ? (pdf ? 'Save or share PDF' : isApplePhone() ? 'Save to Photos' : 'Save or share images')
+    : pdf ? 'Download PDF' : n === 1 ? 'Download JPG' : 'Download images';
+  $('saveGo').querySelector('use').setAttribute('href', mode === 'share' ? '#i-share' : '#i-download');
+  $('saveGo').disabled = saveBusy || waitingPdf;
+  $('saveGo').setAttribute('aria-busy', String(saveBusy || waitingPdf));
+  const hint = mode === 'share' && !pdf && isApplePhone() ? 'Choose “Save Image” in the share menu.' : '';
+  $('saveHint').textContent = hint;
+  $('saveInfo').hidden = !$('saveResult').hidden;
 }
 function resetSaveResult() {
   saveUrls.forEach((u) => URL.revokeObjectURL(u));
@@ -644,15 +698,20 @@ function resetSaveResult() {
 }
 $('saveBtn').addEventListener('click', async () => {
   await leaveSheets();
-  $('optPhotos').hidden = !canSharePhotos();
-  $('saveName').value = defaultName();
+  // Mặc định theo số trang (chủ sản phẩm 2026-11-28): một trang rời -> JPG; nhiều trang ghép lại -> PDF.
+  // Khi người dùng đã tự chọn định dạng trong lượt quét này thì giữ lựa chọn đó.
+  if (!formatChosen) saveFormat = pages.length > 1 ? 'pdf' : 'jpg';
+  document.querySelectorAll('input[name="format"]').forEach((r) => { r.checked = r.value === saveFormat; });
+  if (!sessionName) sessionName = defaultName();
+  $('saveName').value = sessionName;
   resetSaveResult();
   show('save');
+  prepareForShare();
 });
 $('saveBack').addEventListener('click', () => { resetSaveResult(); showReview(); });
-$('saveName').addEventListener('input', resetSaveResult);
+$('saveName').addEventListener('input', () => { sessionName = $('saveName').value; resetSaveResult(); });
 document.querySelectorAll('input[name="format"]').forEach((r) => r.addEventListener('change', () => {
-  if (r.checked) { saveFormat = r.value; resetSaveResult(); }
+  if (r.checked) { saveFormat = r.value; formatChosen = true; resetSaveResult(); prepareForShare(); }
 }));
 async function buildPdf() {
   const { jsPDF } = window.jspdf;
@@ -670,16 +729,13 @@ async function buildPdf() {
   }
   return doc.output('blob');
 }
-async function buildFiles() {
+// Ghi nhận bộ file của lần lưu này: tạo đường tải dự phòng và cất một bản vào My scans.
+// Cùng một "chữ ký" thì không làm lại (không tạo mục trùng khi bấm lại).
+async function commitFiles(files, name, sig) {
+  if (saveKey === sig) return;
   saveUrls.forEach((u) => URL.revokeObjectURL(u));
   saveUrls = [];
-  const name = cleanName();
-  if (saveFormat === 'pdf') {
-    saveFiles = [new File([await buildPdf()], name + '.pdf', { type: 'application/pdf' })];
-  } else {
-    saveFiles = pages.map((p, i) => new File([p.resultBlob],
-      pages.length === 1 ? `${name}.jpg` : `${name}-${String(i + 1).padStart(2, '0')}.jpg`, { type: 'image/jpeg' }));
-  }
+  saveFiles = files;
   const links = $('saveLinks');
   links.innerHTML = '';
   for (const f of saveFiles) {
@@ -694,38 +750,56 @@ async function buildFiles() {
     a.append(icon('download'), label);
     links.appendChild(a);
   }
-  $('saveShare').hidden = !(navigator.canShare && navigator.canShare({ files: saveFiles }));
-  await keepInLibrary(name);
-  unsaved = false; // file da duoc tao (va cat vao My scans)
+  const kept = await keepInLibrary(name);
+  saveKey = sig;
+  // Chỉ coi là "đã lưu" khi bản trong My scans cất được; nếu không thì vẫn giữ cảnh báo rời trang.
+  if (kept) unsaved = false;
 }
 $('saveGo').addEventListener('click', async () => {
-  if (saveBusy) return; // đang tạo file thì không nhận thêm lần bấm
+  if (saveBusy) return; // đang chạy thì không nhận thêm lần bấm
+  const mode = deliveryMode();
+  const name = cleanName(), sig = saveSignature(); // chốt tên và nội dung cho lần lưu này
   saveBusy = true; saveFailed = false;
   $('saveError').hidden = true;
-  updateSaveForm();
   try {
-    if (saveFormat === 'photos') {
-      // Phải gọi chia sẻ NGAY trong lần bấm (trước mọi việc chờ khác), nếu không Safari sẽ từ chối.
-      let opened = true;
-      try { await navigator.share({ files: jpgFiles() }); }
-      catch (e) { if (e.name === 'AbortError') opened = false; else throw e; }
-      if (saveKey !== saveSignature()) { await buildFiles(); saveKey = saveSignature(); }
-      // Ứng dụng không biết người dùng đã bấm "Save Image" hay chưa, nên không nói "đã lưu".
-      $('saveDoneText').textContent = opened
-        ? 'Share sheet closed. If you tapped “Save Image”, your pages are now in Photos.'
-        : 'Nothing was shared. Tap “Save to Photos” to try again, or download the images below.';
+    if (mode === 'share') {
+      // Phải mở bảng chia sẻ NGAY trong lần bấm (trước mọi việc chờ khác), nếu không Safari sẽ từ chối.
+      const files = filesNow(name);
+      if (!files) {
+        // PDF chưa sẵn (lần tạo trước lỗi): tạo lại, rồi để người dùng bấm lần nữa.
+        updateSaveForm();
+        await ensurePdf();
+        return;
+      }
+      let shared = 'failed';
+      if (navigator.canShare({ files })) {
+        try { await navigator.share({ files }); shared = 'done'; }
+        catch (e) { if (e.name === 'AbortError') shared = 'cancelled'; else console.error(e); }
+      }
+      updateSaveForm();
+      await commitFiles(files, name, sig);
+      // Ứng dụng không biết người dùng đã chọn gì trong bảng chia sẻ, nên không nói "đã lưu".
+      $('saveDoneText').textContent = shared === 'done'
+        ? (saveFormat === 'jpg' && isApplePhone()
+          ? 'Share menu closed. If you chose “Save Image”, your pages are now in Photos.'
+          : 'Share menu closed. Your file went wherever you chose there.')
+        : shared === 'cancelled' ? 'Nothing was shared. Tap the button below to try again.'
+        : 'Sharing is not available right now. Tap the button to try again, or download below.';
+      $('saveLinks').hidden = shared !== 'failed'; // đường tải dự phòng chỉ hiện khi chia sẻ không chạy
       $('saveResult').hidden = false;
       return;
     }
-    if (saveKey !== saveSignature()) { await buildFiles(); saveKey = saveSignature(); }
-    // Một file: bắt đầu tải ngay. Nhiều ảnh: trình duyệt thường chặn tải hàng loạt, nên để người dùng
-    // tải từng ảnh hoặc chia sẻ một lượt. Không nói "đã lưu" vì trình duyệt mới chỉ bắt đầu tải.
+    updateSaveForm();
+    const files = await filesWhenReady(name);
+    await commitFiles(files, name, sig);
+    $('saveLinks').hidden = false;
+    // Không nói "đã lưu" vì trình duyệt mới chỉ bắt đầu tải.
     if (saveFiles.length === 1) {
       $('saveLinks').querySelector('a').click();
       $('saveDoneText').textContent = 'Your file is ready and the download has started. If nothing happened, use the link below.';
     } else {
-      // Nhieu anh: bat dau tai lan luot tung file (cach nhau mot nhip de trinh duyet khong bo sot).
-      // Trinh duyet co the hoi "cho phep tai nhieu file"; ung dung khong biet no cho hay chan.
+      // Nhiều ảnh: bắt đầu tải lần lượt từng file (cách nhau một nhịp để trình duyệt không bỏ sót).
+      // Trình duyệt có thể hỏi "cho phép tải nhiều file"; ứng dụng không biết nó cho hay chặn.
       const links = [...$('saveLinks').querySelectorAll('a')];
       $('saveResult').hidden = false;
       for (let i = 0; i < links.length; i++) {
@@ -746,10 +820,6 @@ $('saveGo').addEventListener('click', async () => {
     updateSaveForm();
   }
 });
-$('saveShare').addEventListener('click', async () => {
-  try { await navigator.share({ files: saveFiles, title: cleanName() }); }
-  catch (e) { if (e.name !== 'AbortError') report(e); }
-});
 
 // ---------- Kho bản quét đã lưu trên máy ("My scans") ----------
 // Mỗi lần tạo file, file thành phẩm được cất vào kho trên chính máy này. Không cất ảnh chụp gốc.
@@ -766,15 +836,17 @@ async function makeThumb(blob) {
 async function keepInLibrary(name) {
   try {
     await addScan({
-      name, format: saveFormat === 'pdf' ? 'pdf' : 'jpg', pages: pages.length,
+      name, format: saveFormat, pages: pages.length,
       files: saveFiles.map((f) => ({ name: f.name, type: f.type, blob: f.slice(0, f.size, f.type) })),
       thumb: await makeThumb(pages[0].resultBlob),
     });
     requestPersistence();
-    $('saveKept').textContent = 'Also kept in My scans on this device.';
+    $('saveKept').textContent = 'A copy is saved in My scans.';
+    return true;
   } catch (e) {
     console.error(e);
-    $('saveKept').textContent = 'Could not keep a copy in My scans. Download the file now.';
+    $('saveKept').textContent = 'Couldn’t keep a copy in My scans. Save your file before leaving.';
+    return false;
   }
 }
 function fmtSize(bytes) { return bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`; }
