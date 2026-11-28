@@ -1,0 +1,1 @@
+onnxruntime-web 1.18.0 (MIT License, Microsoft). Non-threaded build: runs in Safari on iPhone without cross-origin isolation.

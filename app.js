@@ -2,10 +2,10 @@
 // Chụp xong máy tự tìm mép, làm phẳng, làm sạch, làm rõ chữ; chỉnh sửa là tuỳ chọn.
 // Mọi xử lý chạy trong trình duyệt; không gửi ảnh đi đâu.
 import { scanDocument, extractDocument, createCornerEditor } from './vendor/scanic/scanic.js';
-import { enhance } from './enhance.js?v=0.16.0';
-import { dewarp, isReady as flattenReady, DOWNLOAD_MB as FLATTEN_MB } from './dewarp.js?v=0.16.0';
-import { detectTextMask, isReady as textReady, DOWNLOAD_MB as TEXT_MB } from './textmask.js?v=0.16.0';
-import { addScan, listScans, countScans, deleteScan, requestPersistence } from './library.js?v=0.16.0';
+import { enhance } from './enhance.js?v=0.16.1';
+import { dewarp, isReady as flattenReady, DOWNLOAD_MB as FLATTEN_MB } from './dewarp.js?v=0.16.1';
+import { detectTextMask, isReady as textReady, DOWNLOAD_MB as TEXT_MB } from './textmask.js?v=0.16.1';
+import { addScan, listScans, countScans, deleteScan, requestPersistence } from './library.js?v=0.16.1';
 
 // iOS Safari giới hạn diện tích một canvas (~16,7 triệu điểm ảnh). Giữ cạnh dài <= 4096
 // (ảnh 12 MP của iPhone giữ nguyên; ảnh 24/48 MP được thu nhỏ), vẫn đủ cho A4 ở 300 DPI.
@@ -95,6 +95,10 @@ function rotateCanvas(src, deg) {
   return c;
 }
 // Báo lỗi trong ứng dụng (không dùng hộp thoại của trình duyệt). retry: hàm thử lại, nếu thử lại được.
+function errDetail(e) {
+  const m = String(e && e.message ? e.message : e || '').replace(/\s+/g, ' ').slice(0, 180);
+  return m ? ` (Details: ${m})` : '';
+}
 let errorRetry = null;
 function report(err, retry) {
   console.error(err);
@@ -156,11 +160,17 @@ function fullCorners(c) {
     bottomRight: { x: c.width, y: c.height }, bottomLeft: { x: 0, y: c.height },
   };
 }
+// Mo hinh tim mep va bo chay deu nam ngay trong trang (khong goi may chu ngoai).
+const ML_ASSETS = {
+  modelUrl: new URL('./vendor/scanic/doccornernet_lean.ort', import.meta.url).href,
+  wasmPaths: new URL('./vendor/ort/', import.meta.url).href,
+  numThreads: 1,
+};
 // Tìm mép giấy: luôn thử AI trước; nếu AI lỗi hoặc không thấy thì tự chuyển sang cách thường.
 async function detectCorners(canvas) {
   for (const detector of ['ml', 'classical']) {
     try {
-      const res = await scanDocument(canvas, { mode: 'detect', detector });
+      const res = await scanDocument(canvas, { mode: 'detect', detector, ml: ML_ASSETS });
       if (res.success && res.corners) return res.corners;
     } catch (e) { console.error(e); }
   }
@@ -200,7 +210,7 @@ async function renderPage(page, workCanvas) {
       modelMark('flatten');
     } catch (e) {
       console.error(e);
-      page.flattenNote = 'AI flattening failed, so a simple 4-corner crop was used.';
+      page.flattenNote = 'AI flattening failed, so a simple 4-corner crop was used.' + errDetail(e);
     }
   }
   if (!flat) {
@@ -225,7 +235,7 @@ async function ensureTextMask(page, canvas) {
   } catch (e) {
     console.error(e);
     page.textMask = null;
-    page.cleanNote = 'Text areas could not be found, so this page was not auto-cleaned.';
+    page.cleanNote = 'Text areas could not be found, so this page was not auto-cleaned.' + errDetail(e);
   }
 }
 

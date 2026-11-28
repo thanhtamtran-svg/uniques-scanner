@@ -18,10 +18,8 @@ async function getSession() {
       ort.env.wasm.wasmPaths = new URL('./vendor/ort/', import.meta.url).href;
       ort.env.wasm.numThreads = 1; // nhiều luồng cần trang được "cách ly", không có trên máy chủ tĩnh
       const base = new URL('./vendor/uvdoc/', import.meta.url).href;
-      const session = await ort.InferenceSession.create(base + 'UVDoc_grid.onnx', {
-        executionProviders: ['wasm'],
-        externalData: [{ path: 'UVDoc_grid.onnx.data', data: base + 'UVDoc_grid.onnx.data' }],
-      });
+      // Mot file duy nhat (da gop phan trong so vao): ban chay duoc tren Safari iPhone khong doc duoc mo hinh tach hai file.
+      const session = await ort.InferenceSession.create(base + 'UVDoc_grid_single.onnx', { executionProviders: ['wasm'] });
       ready = true;
       return { ort, session };
     })();

@@ -1,0 +1,3 @@
+UVDoc_grid_single.onnx = UVDoc_grid.onnx + UVDoc_grid.onnx.data from https://huggingface.co/fredcallagan/uvdoc-grid-onnx (Apache-2.0),
+merged into one self-contained file with the onnx Python package (no retraining, no weight changes).
+Original model: https://github.com/tanguymagne/UVDoc (MIT).
