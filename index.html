@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#F9F3EA" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#141517" media="(prefers-color-scheme: dark)">
+  <link rel="icon" href="brand/icon.svg" type="image/svg+xml">
+  <link rel="alternate icon" href="brand/icon-180.png" type="image/png">
+  <link rel="apple-touch-icon" href="brand/icon-180.png">
+  <link rel="stylesheet" href="vendor/fonts/fonts.css">
+  <title>UnIqueS Scanner</title>
+  <meta name="apple-mobile-web-app-title" content="UnIqueS Scan">
+  <link rel="stylesheet" href="styles.css?v=0.12.0">
+</head>
+<body>
+  <!-- Bộ biểu tượng dùng chung (vẽ bằng nét, đổi màu theo chữ). Dùng: <svg class="icon"><use href="#i-tên"/></svg> -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+    <symbol id="i-camera" viewBox="0 0 24 24"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></symbol>
+    <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></symbol>
+    <symbol id="i-file" viewBox="0 0 24 24"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></symbol>
+    <symbol id="i-crop" viewBox="0 0 24 24"><path d="M6 2v14a2 2 0 0 0 2 2h14"/><path d="M18 22V8a2 2 0 0 0-2-2H2"/></symbol>
+    <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 6h8"/><path d="M16 6h4"/><circle cx="14" cy="6" r="2"/><path d="M4 12h2"/><path d="M10 12h10"/><circle cx="8" cy="12" r="2"/><path d="M4 18h10"/><path d="M18 18h2"/><circle cx="16" cy="18" r="2"/></symbol>
+    <symbol id="i-rotate" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/></symbol>
+    <symbol id="i-reorder" viewBox="0 0 24 24"><path d="M7 20V4"/><path d="m3 8 4-4 4 4"/><path d="M17 4v16"/><path d="m21 16-4 4-4-4"/></symbol>
+    <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></symbol>
+    <symbol id="i-zoom-in" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/><path d="M11 8v6"/><path d="M8 11h6"/></symbol>
+    <symbol id="i-zoom-out" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/><path d="M8 11h6"/></symbol>
+    <symbol id="i-chevron-left" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
+    <symbol id="i-retake" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 15.36-6.36L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15.36 6.36L3 16"/><path d="M3 21v-5h5"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></symbol>
+    <symbol id="i-scan" viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M7 12h10"/></symbol>
+    <symbol id="i-expand" viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></symbol>
+    <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 15V3"/><path d="m7 8 5-5 5 5"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></symbol>
+    <symbol id="i-check-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m8 12.5 2.8 2.8L16 9.5"/></symbol>
+  </svg>
+
+  <!-- Screen 1: Start -->
+  <main id="home" class="screen">
+    <div class="home-body">
+      <h1 class="app-name" aria-label="UnIqueS Scanner">
+        <img class="brand-logo" src="brand/logo.png" alt="" width="900" height="346">
+        <span>Scanner</span>
+      </h1>
+      <p class="tagline">Keep what matters</p>
+      <div id="resumeBox" class="actions" hidden>
+        <button id="resumeBtn" class="action primary" type="button">
+          <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-file"/></svg>
+          <span class="txt"><span class="lbl">Continue this scan</span><span class="sub" id="resumeInfo"></span></span>
+        </button>
+        <button id="newScanHome" class="action" type="button">
+          <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-plus"/></svg>
+          <span class="txt"><span class="lbl">Start a new scan</span><span class="sub">Discard the current pages</span></span>
+        </button>
+      </div>
+      <div id="startBox" class="actions">
+        <label class="action primary" id="startCam">
+          <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-camera"/></svg>
+          <span class="txt"><span class="lbl">Scan document</span><span class="sub">Capture with your camera</span></span>
+          <input id="camStart" class="visually-hidden" type="file" accept="image/*" capture="environment">
+        </label>
+        <label class="action" id="startFile">
+          <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-image"/></svg>
+          <span class="txt"><span class="lbl">Import from photos</span><span class="sub">Choose an existing image</span></span>
+          <input id="fileStart" class="visually-hidden" type="file" accept="image/*" multiple>
+        </label>
+      </div>
+    </div>
+    <footer class="home-foot">
+      <span class="foot-line">© 2026 Tam Tran Thanh. All rights reserved.</span>
+      <span class="foot-line">
+        <a href="mailto:info@uniques.vn" aria-label="Contact us by email at info@uniques.vn">Contact</a>
+        <span aria-hidden="true">·</span>
+        <span id="ver">v0.12.0</span>
+      </span>
+    </footer>
+  </main>
+
+  <!-- Screen 2: Review -->
+  <section id="review" class="screen" hidden>
+    <header class="topbar">
+      <button id="homeBtn" class="btn" type="button"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-chevron-left"/></svg><span>Home</span></button>
+      <span id="pageCount" class="title">Page 1/1</span>
+      <button id="zoomBtn" class="btn icon-only" type="button" aria-label="Zoom in"><svg class="icon" aria-hidden="true" focusable="false"><use id="zoomIcon" href="#i-zoom-in"/></svg></button>
+      <button id="saveBtn" class="btn primary" type="button">Save</button>
+    </header>
+    <p id="pageNote" class="note"></p>
+    <div id="stage"><img id="stageImg" alt="Scanned page"></div>
+    <div id="thumbs" class="thumbs"></div>
+
+    <nav id="toolbar" class="toolbar" aria-label="Page tools">
+      <label class="tool"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-camera"/></svg><span>Add page</span>
+        <input id="camAdd" class="visually-hidden" type="file" accept="image/*" capture="environment"></label>
+      <button class="tool" id="toolCrop" type="button"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-crop"/></svg><span>Crop</span></button>
+      <button class="tool" id="toolFilter" type="button"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-sliders"/></svg><span>Filter</span></button>
+      <button class="tool" id="toolRotate" type="button"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-rotate"/></svg><span>Rotate</span></button>
+      <button class="tool" id="toolSort" type="button"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-reorder"/></svg><span>Reorder</span></button>
+      <button class="tool" id="toolMore" type="button"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-more"/></svg><span>More</span></button>
+    </nav>
+
+    <!-- Filter sheet -->
+    <div id="sheetFilter" class="sheet" hidden>
+      <div class="sheet-head"><h2>Filter</h2><button id="filterDone" class="btn primary" type="button">Done</button></div>
+      <div id="filterChips" class="chips"></div>
+      <div id="adjustRows">
+        <label>Contrast
+          <input id="adjStrength" type="range" min="0" max="100" step="5"></label>
+        <label id="rowBoost">Darken faint text
+          <input id="adjBoost" type="range" min="0" max="100" step="10"></label>
+        <label class="check"><input id="adjClean" type="checkbox"> Auto-clean stains and shadows</label>
+      </div>
+      <label class="check"><input id="adjAll" type="checkbox"> Apply to all pages</label>
+    </div>
+
+    <!-- More sheet -->
+    <div id="sheetMore" class="sheet" hidden>
+      <div class="sheet-head"><h2>More</h2><button id="moreClose" class="btn" type="button">Close</button></div>
+      <div class="actions">
+        <label class="action compact"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-retake"/></svg><span class="lbl">Retake this page</span>
+          <input id="camRetake" class="visually-hidden" type="file" accept="image/*" capture="environment"></label>
+        <label class="action compact"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-image"/></svg><span class="lbl">Add from photos</span>
+          <input id="fileAdd" class="visually-hidden" type="file" accept="image/*" multiple></label>
+        <button id="newScanMore" class="action compact" type="button"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-plus"/></svg><span class="lbl">Start a new scan</span></button>
+        <button id="deletePage" class="action compact danger" type="button"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-trash"/></svg><span class="lbl">Delete this page</span></button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Crop / adjust 4 corners -->
+  <section id="crop" class="screen" hidden>
+    <header class="topbar">
+      <button id="cropCancel" class="btn" type="button">Cancel</button>
+      <span class="title">Crop page</span>
+      <button id="cropDone" class="btn primary" type="button">Done</button>
+    </header>
+    <p id="cropInfo" class="note"></p>
+    <div id="editorHost"></div>
+    <nav class="toolbar" aria-label="Crop tools">
+      <button class="tool" id="cropAuto" type="button"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-scan"/></svg><span>Auto-detect</span></button>
+      <button class="tool" id="cropNone" type="button"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-expand"/></svg><span>No crop</span></button>
+    </nav>
+  </section>
+
+  <!-- Reorder -->
+  <section id="sort" class="screen" hidden>
+    <header class="topbar">
+      <span class="title">Reorder pages</span>
+      <button id="sortDone" class="btn primary" type="button">Done</button>
+    </header>
+    <p class="note">Press and drag a page to its new position.</p>
+    <div id="sortGrid" class="sort-grid"></div>
+  </section>
+
+  <!-- Screen 3: Save -->
+  <section id="save" class="screen" hidden>
+    <header class="topbar">
+      <button id="saveBack" class="btn" type="button"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-chevron-left"/></svg><span>Back</span></button>
+      <span class="title">Save</span>
+    </header>
+    <div class="save-body">
+      <label>File name
+        <input id="saveName" type="text" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+      <div class="chips" id="formatChips" role="group" aria-label="File format">
+        <button class="chip active" data-format="pdf" type="button">PDF · one file</button>
+        <button class="chip" data-format="jpg" type="button">JPG · one per page</button>
+      </div>
+      <button id="saveMake" class="btn primary big" type="button">Create file</button>
+      <div id="saveResult" hidden>
+        <img class="mascot-done" src="brand/mascot.png" alt="" width="480" height="470">
+        <p class="save-ok"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-check-circle"/></svg><span id="saveInfo"></span></p>
+        <button id="saveShare" class="btn primary big" type="button" hidden><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-share"/></svg><span>Share / Save to Files</span></button>
+        <div id="saveLinks" class="links"></div>
+        <button id="newScanSave" class="btn big" type="button">Start a new scan</button>
+      </div>
+    </div>
+  </section>
+
+  <div id="busy" role="status" aria-live="polite" hidden><img class="mascot-wait" src="brand/mascot.png" alt="" width="480" height="470"><div class="wait-bar"><i></i></div><p id="busyText">Working…</p></div>
+
+  <script src="vendor/jspdf.umd.min.js"></script>
+  <script type="module" src="app.js?v=0.12.0"></script>
+</body>
+</html>
