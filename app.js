@@ -2,10 +2,10 @@
 // Chụp xong máy tự tìm mép, làm phẳng, làm sạch, làm rõ chữ; chỉnh sửa là tuỳ chọn.
 // Mọi xử lý chạy trong trình duyệt; không gửi ảnh đi đâu.
 import { scanDocument, extractDocument, createCornerEditor } from './vendor/scanic/scanic.js';
-import { enhance } from './enhance.js?v=0.17.0';
-import { dewarp, isReady as flattenReady, DOWNLOAD_MB as FLATTEN_MB } from './dewarp.js?v=0.17.0';
-import { detectTextMask, isReady as textReady, DOWNLOAD_MB as TEXT_MB } from './textmask.js?v=0.17.0';
-import { addScan, listScans, countScans, deleteScan, requestPersistence } from './library.js?v=0.17.0';
+import { enhance } from './enhance.js?v=0.18.0';
+import { dewarp, isReady as flattenReady, DOWNLOAD_MB as FLATTEN_MB } from './dewarp.js?v=0.18.0';
+import { detectTextMask, isReady as textReady, DOWNLOAD_MB as TEXT_MB } from './textmask.js?v=0.18.0';
+import { addScan, listScans, countScans, deleteScan, requestPersistence } from './library.js?v=0.18.0';
 
 // iOS Safari giới hạn diện tích một canvas (~16,7 triệu điểm ảnh). Giữ cạnh dài <= 4096
 // (ảnh 12 MP của iPhone giữ nguyên; ảnh 24/48 MP được thu nhỏ), vẫn đủ cho A4 ở 300 DPI.
@@ -119,7 +119,7 @@ function icon(name) {
   return svg;
 }
 function show(id) {
-  for (const s of ['home', 'review', 'crop', 'sort', 'save', 'library']) $(s).hidden = s !== id;
+  for (const s of ['home', 'review', 'crop', 'sort', 'save', 'library', 'viewer']) $(s).hidden = s !== id;
   if (id === 'home') renderHome();
   window.scrollTo(0, 0);
 }
@@ -802,23 +802,49 @@ async function showLibrary() {
     const row = document.createElement('div');
     row.className = 'row';
     const files = it.files.map((f) => new File([f.blob], f.name, { type: f.type }));
+    const urls = files.map((f) => { const u = URL.createObjectURL(f); libraryUrls.push(u); return u; });
+    const label = (text) => Object.assign(document.createElement('span'), { textContent: text });
+    // Xem: ảnh JPG mở ngay trong ứng dụng; PDF mở bằng trình xem PDF của trình duyệt (thẻ mới).
+    let view;
+    if (it.format === 'pdf') {
+      view = document.createElement('a');
+      view.href = urls[0]; view.target = '_blank'; view.rel = 'noopener';
+    } else {
+      view = document.createElement('button');
+      view.type = 'button';
+      view.addEventListener('click', () => openViewer(it, files, urls));
+      img.addEventListener('click', () => openViewer(it, files, urls));
+      img.classList.add('clickable');
+    }
+    view.className = 'btn primary';
+    view.setAttribute('aria-label', `View ${it.name}`);
+    view.append(icon('eye'), label('View'));
+    row.appendChild(view);
+    // Tải: một nút cho cả mục (nhiều ảnh thì tải lần lượt, như ở màn hình lưu).
+    const dl = document.createElement('button');
+    dl.className = 'btn'; dl.type = 'button';
+    dl.setAttribute('aria-label', `Download ${it.name}`);
+    dl.append(icon('download'), label('Download'));
+    dl.addEventListener('click', async () => {
+      dl.disabled = true;
+      for (let k = 0; k < files.length; k++) {
+        const a = document.createElement('a');
+        a.href = urls[k]; a.download = files[k].name;
+        a.click();
+        if (files.length > 1) await new Promise((r) => setTimeout(r, 350));
+      }
+      dl.disabled = false;
+    });
+    row.appendChild(dl);
     if (navigator.canShare && navigator.canShare({ files })) {
       const share = document.createElement('button');
       share.className = 'btn'; share.type = 'button';
-      share.append(icon('share'), Object.assign(document.createElement('span'), { textContent: 'Share' }));
+      share.append(icon('share'), label('Share'));
       share.addEventListener('click', async () => {
         try { await navigator.share({ files, title: it.name }); } catch (e) { if (e.name !== 'AbortError') report(e); }
       });
       row.appendChild(share);
     }
-    files.forEach((f, i) => {
-      const u = URL.createObjectURL(f); libraryUrls.push(u);
-      const a = document.createElement('a');
-      a.className = 'btn'; a.href = u; a.download = f.name;
-      a.setAttribute('aria-label', `Download ${f.name}`);
-      a.append(icon('download'), Object.assign(document.createElement('span'), { textContent: files.length > 1 ? `Page ${i + 1}` : 'Download' }));
-      row.appendChild(a);
-    });
     const del = document.createElement('button');
     del.className = 'btn icon-only'; del.type = 'button';
     del.setAttribute('aria-label', `Delete ${it.name}`);
@@ -832,6 +858,31 @@ async function showLibrary() {
     list.appendChild(li);
   }
 }
+// Xem các trang của một mục JPG đã lưu.
+function openViewer(it, files, urls) {
+  $('viewerTitle').textContent = it.name;
+  $('viewerMeta').textContent = `${files.length} ${files.length === 1 ? 'page' : 'pages'} · ${fmtSize(it.size)}`;
+  const box = $('viewerPages');
+  box.innerHTML = '';
+  files.forEach((f, i) => {
+    const fig = document.createElement('figure');
+    const im = document.createElement('img');
+    im.src = urls[i]; im.alt = `Page ${i + 1} of ${files.length}`; im.loading = 'lazy';
+    const cap = document.createElement('figcaption');
+    const n = document.createElement('span');
+    n.textContent = `Page ${i + 1} of ${files.length}`;
+    const a = document.createElement('a');
+    a.className = 'btn'; a.href = urls[i]; a.download = f.name;
+    a.setAttribute('aria-label', `Download page ${i + 1}`);
+    a.append(icon('download'), Object.assign(document.createElement('span'), { textContent: 'Download' }));
+    cap.append(n, a);
+    fig.append(im, cap);
+    box.appendChild(fig);
+  });
+  show('viewer');
+  box.scrollTop = 0;
+}
+$('viewerBack').addEventListener('click', () => show('library'));
 $('libraryBtn').addEventListener('click', showLibrary);
 $('libraryBack').addEventListener('click', () => show('home'));
 

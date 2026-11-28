@@ -11,7 +11,7 @@
   <link rel="stylesheet" href="vendor/fonts/fonts.css">
   <title>UnIqueS Scanner</title>
   <meta name="apple-mobile-web-app-title" content="UnIqueS Scan">
-  <link rel="stylesheet" href="styles.css?v=0.17.0">
+  <link rel="stylesheet" href="styles.css?v=0.18.0">
 </head>
 <body>
   <!-- Bộ biểu tượng dùng chung (vẽ bằng nét, đổi màu theo chữ). Dùng: <svg class="icon"><use href="#i-tên"/></svg> -->
@@ -37,6 +37,7 @@
     <symbol id="i-check-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m8 12.5 2.8 2.8L16 9.5"/></symbol>
     <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
     <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3 2 20h20L12 3Z"/><path d="M12 10v4"/><path d="M12 17.5v.01"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></symbol>
     <symbol id="i-folder" viewBox="0 0 24 24"><path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.5l-2-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2Z"/></symbol>
   </svg>
 
@@ -81,7 +82,7 @@
       <span class="foot-line">
         <a href="mailto:info@uniques.vn" aria-label="Contact us by email at info@uniques.vn">Contact</a>
         <span aria-hidden="true">·</span>
-        <span id="ver">v0.17.0</span>
+        <span id="ver">v0.18.0</span>
       </span>
     </footer>
   </main>
@@ -238,6 +239,18 @@
     <ul id="libraryList" class="library-list"></ul>
   </section>
 
+  <!-- Xem một bản đã lưu (các trang ảnh JPG) -->
+  <section id="viewer" class="screen" hidden>
+    <header class="topbar">
+      <button id="viewerBack" class="btn ghost icon-only" type="button" aria-label="Back to My scans"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-chevron-left"/></svg></button>
+      <div class="title-block">
+        <h1 id="viewerTitle" class="title"></h1>
+        <span id="viewerMeta" class="subtitle"></span>
+      </div>
+    </header>
+    <div id="viewerPages" class="viewer-pages"></div>
+  </section>
+
   <!-- Màn hình chờ xử lý: linh vật, tiêu đề ngắn, mô tả, thanh tiến trình, thông tin phụ -->
   <div id="busy" hidden>
     <img class="mascot-wait" src="brand/mascot.png" alt="" width="480" height="470">
@@ -261,6 +274,6 @@
   </div>
 
   <script src="vendor/jspdf.umd.min.js"></script>
-  <script type="module" src="app.js?v=0.17.0"></script>
+  <script type="module" src="app.js?v=0.18.0"></script>
 </body>
 </html>

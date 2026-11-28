@@ -319,3 +319,11 @@ label.check input { width: 24px; height: 24px; flex: none; margin: 0; }
 .library-item .row { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; }
 .library-item .row .btn.icon-only { margin-left: auto; }
 .library-item .row .btn.icon-only .icon { color: var(--warning); }
+
+/* ===== Xem một bản đã lưu ===== */
+.library-item img.clickable { cursor: zoom-in; }
+.viewer-pages { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; background: var(--stage); padding: 16px; display: grid; gap: 24px; justify-items: center; align-content: start; }
+.viewer-pages figure { margin: 0; width: 100%; max-width: 720px; display: grid; gap: 8px; }
+.viewer-pages img { display: block; width: 100%; height: auto; background: #fff; }
+.viewer-pages figcaption { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: #F9F3EA; font-family: var(--font-mono); font-size: 13px; }
+.viewer-pages figcaption .btn { min-height: 40px; padding: 0 12px; font-size: 14px; }

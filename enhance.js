@@ -50,6 +50,8 @@ function filter2D(img, w, h, r, op) {
   }
 }
 
+const smooth = (t) => t * t * (3 - 2 * t);
+
 // data: RGBA (Uint8ClampedArray), sửa tại chỗ. mode: 'clear' | 'bw' | 'color'.
 // strength 0..1: 0 = nhẹ (giữ mọi nét nhạt, còn bóng mờ), 1 = mạnh (nền trắng hẳn, chữ đậm).
 // mask (tuỳ chọn): bản đồ chữ { w, h, data } từ textmask.js. Có mask thì: ngoài vùng chữ, các vết
@@ -60,18 +62,91 @@ export function enhanceData(data, w, h, mode, strength = 0.5, boost = 0, mask = 
   for (let i = 0, p = 0; i < n; i++, p += 4) gray[i] = 0.299 * data[p] + 0.587 * data[p + 1] + 0.114 * data[p + 2];
 
   // 1) Độ sáng giấy tại chỗ, ở nửa độ phân giải.
-  const w2 = Math.ceil(w / 2), h2 = Math.ceil(h / 2);
-  const bg = new Float32Array(w2 * h2);
+  const w2 = Math.ceil(w / 2), h2 = Math.ceil(h / 2), n2 = w2 * h2;
+  const bg = new Float32Array(n2), sat = new Float32Array(n2);
   for (let y = 0; y < h2; y++) for (let x = 0; x < w2; x++) {
     const x0 = 2 * x, y0 = 2 * y, x1 = Math.min(x0 + 1, w - 1), y1 = Math.min(y0 + 1, h - 1);
-    bg[y * w2 + x] = (gray[y0 * w + x0] + gray[y0 * w + x1] + gray[y1 * w + x0] + gray[y1 * w + x1]) / 4;
+    const i00 = y0 * w + x0, i01 = y0 * w + x1, i10 = y1 * w + x0, i11 = y1 * w + x1, j = y * w2 + x;
+    bg[j] = (gray[i00] + gray[i01] + gray[i10] + gray[i11]) / 4;
+    const R = data[i00 * 4] + data[i01 * 4] + data[i10 * 4] + data[i11 * 4];
+    const Gc = data[i00 * 4 + 1] + data[i01 * 4 + 1] + data[i10 * 4 + 1] + data[i11 * 4 + 1];
+    const B = data[i00 * 4 + 2] + data[i01 * 4 + 2] + data[i10 * 4 + 2] + data[i11 * 4 + 2];
+    const mx = Math.max(R, Gc, B), mn = Math.min(R, Gc, B);
+    sat[j] = mx > 0 ? (mx - mn) / mx : 0; // 0 = xám / trắng, 1 = màu rực
   }
+  const raw2 = bg.slice();
+  const isPaper = new Float32Array(n2).fill(1); // 1 = giay (duoc phep khu bong / lam sach), 0 = mang in dam hoac co mau
   const r = Math.max(4, Math.round(Math.min(w2, h2) / 90));
   filter2D(bg, w2, h2, r, 'max'); filter2D(bg, w2, h2, r, 'min'); // bỏ chữ (tối, mảnh)
   filter2D(bg, w2, h2, r, 'min'); filter2D(bg, w2, h2, r, 'max'); // bỏ vệt chói (sáng, mảnh)
+
+  // 1') Chỉ coi là "giấy bị bóng" những chỗ thật sự là giấy. Một mảng in đậm hoặc có màu (dải tiêu đề,
+  //     logo, ảnh) KHÔNG phải bóng: nếu chia cho độ sáng của chính nó thì mảng đó bị tẩy thành trắng.
+  //     Cách làm: dựng một "mặt giấy" trơn từ các ô chắc chắn là giấy (sáng, không màu), rồi ở chỗ nào
+  //     tối hơn hẳn mặt giấy đó hoặc có màu thì dùng mặt giấy thay cho độ sáng tại chỗ.
+  {
+    const C = Math.max(4, r), gw = Math.ceil(w2 / C), gh = Math.ceil(h2 / C), G = gw * gh;
+    const cB = new Float32Array(G), cS = new Float32Array(G), cN = new Float32Array(G);
+    for (let y = 0; y < h2; y++) for (let x = 0; x < w2; x++) {
+      const j = y * w2 + x, g = ((y / C) | 0) * gw + ((x / C) | 0);
+      if (bg[j] > cB[g]) cB[g] = bg[j];
+    }
+    for (let y = 0; y < h2; y++) for (let x = 0; x < w2; x++) {
+      const j = y * w2 + x, g = ((y / C) | 0) * gw + ((x / C) | 0);
+      if (raw2[j] >= 0.85 * cB[g]) { cS[g] += sat[j]; cN[g]++; } // màu của phần sáng nhất trong ô (nền, không phải chữ)
+    }
+    const cand = [];
+    for (let g = 0; g < G; g++) { cS[g] = cN[g] ? cS[g] / cN[g] : 1; if (cS[g] < 0.2) cand.push(cB[g]); }
+    if (cand.length >= G * 0.05) {
+      cand.sort((p, q) => p - q);
+      const paperLevel = cand[Math.min(cand.length - 1, Math.floor(cand.length * 0.85))];
+      let F = new Float32Array(G), have = new Uint8Array(G), filled = 0;
+      for (let g = 0; g < G; g++) if (cS[g] < 0.2 && cB[g] >= 0.55 * paperLevel) { F[g] = cB[g]; have[g] = 1; filled++; }
+      // Lấp các ô không phải giấy bằng trung bình các ô giấy kề bên, lan dần vào trong.
+      for (let pass = 0; filled < G && pass < gw + gh; pass++) {
+        const F2 = F.slice(), have2 = have.slice();
+        for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) {
+          const g = y * gw + x;
+          if (have[g]) continue;
+          let acc = 0, cnt = 0;
+          for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+            const yy = y + dy, xx = x + dx;
+            if (yy < 0 || yy >= gh || xx < 0 || xx >= gw) continue;
+            const q = yy * gw + xx;
+            if (have[q]) { acc += F[q]; cnt++; }
+          }
+          if (cnt) { F2[g] = acc / cnt; have2[g] = 1; filled++; }
+        }
+        F = F2; have = have2;
+      }
+      filter2D(F, gw, gh, 1, 'box');
+      filter2D(sat, w2, h2, Math.max(2, r >> 1), 'box');
+      for (let y = 0; y < h2; y++) {
+        let fy = (y + 0.5) / C - 0.5; if (fy < 0) fy = 0;
+        let ya = fy | 0; if (ya > gh - 1) ya = gh - 1;
+        const yb = Math.min(ya + 1, gh - 1), ty = Math.min(1, fy - ya);
+        for (let x = 0; x < w2; x++) {
+          let fx = (x + 0.5) / C - 0.5; if (fx < 0) fx = 0;
+          let xa = fx | 0; if (xa > gw - 1) xa = gw - 1;
+          const xb = Math.min(xa + 1, gw - 1), tx = Math.min(1, fx - xa);
+          const f = (F[ya * gw + xa] * (1 - tx) + F[ya * gw + xb] * tx) * (1 - ty) +
+                    (F[yb * gw + xa] * (1 - tx) + F[yb * gw + xb] * tx) * ty;
+          const j = y * w2 + x;
+          let wb = (bg[j] / Math.max(1, f) - 0.45) / 0.2;   // tối hơn 45% mặt giấy → không phải bóng
+          wb = wb < 0 ? 0 : wb > 1 ? 1 : wb;
+          let ws = 1 - (sat[j] - 0.18) / 0.14;               // có màu rõ → không phải giấy
+          ws = ws < 0 ? 0 : ws > 1 ? 1 : ws;
+          const k = smooth(wb) * smooth(ws);
+          bg[j] = k * bg[j] + (1 - k) * f;
+          isPaper[j] = k;
+        }
+      }
+    }
+  }
   filter2D(bg, w2, h2, Math.max(2, r >> 1), 'box');
 
   const v = new Float32Array(n); // 1 = giấy trắng
+  const paper = mode === 'color' ? new Float32Array(n) : null; // độ sáng giấy tại từng điểm (cho bộ lọc màu)
   for (let y = 0; y < h; y++) {
     let fy = (y + 0.5) / 2 - 0.5; if (fy < 0) fy = 0;
     let ya = fy | 0; if (ya > h2 - 1) ya = h2 - 1;
@@ -84,8 +159,10 @@ export function enhanceData(data, w, h, mode, strength = 0.5, boost = 0, mask = 
         (bg[ya * w2 + xa] * (1 - tx) + bg[ya * w2 + xb] * tx) * (1 - ty) +
         (bg[yb * w2 + xa] * (1 - tx) + bg[yb * w2 + xb] * tx) * ty);
       v[y * w + x] = Math.min(1.1, gray[y * w + x] / b);
+      if (paper) paper[y * w + x] = b;
     }
   }
+  const before = paper ? v.slice() : null; // để biết bước làm sạch đã đẩy điểm nào về trắng, bao nhiêu
 
   // 1a) Có bản đồ chữ: lấy trọng số "là chữ" cho từng điểm và làm sạch chỗ không phải chữ.
   let tw = null;
@@ -104,9 +181,11 @@ export function enhanceData(data, w, h, mode, strength = 0.5, boost = 0, mask = 
         const i = y * w + x;
         tw[i] = t;
         if (t >= 1) continue;
+        // Khong lam sach tren mang in dam / co mau (dai tieu de, logo, anh), ke ca khi no cham mep giay.
+        const pw = isPaper[Math.min(h2 - 1, y >> 1) * w2 + Math.min(w2 - 1, x >> 1)];
         let cleaned;
         if (nearEdgeY || x < edgeX || x >= w - edgeX) {
-          cleaned = 1; // sát mép giấy mà không phải chữ: nền lọt vào khi cắt → trắng hẳn
+          cleaned = v[i] + (1 - v[i]) * pw; // sát mép giấy mà không phải chữ: nền lọt vào khi cắt → trắng
         } else {
           // Vết nhạt (sáng hơn 55% màu giấy) → trắng hẳn; điểm đậm (dưới 35%) giữ nguyên.
           let c = (v[i] - 0.35) / 0.2;
@@ -114,7 +193,7 @@ export function enhanceData(data, w, h, mode, strength = 0.5, boost = 0, mask = 
           // Trong mảng đậm dày (mật độ > 25%) thì không làm sạch, để giữ trọn logo / con dấu.
           let keep = (dense[i] - 0.12) / 0.13;
           keep = keep < 0 ? 0 : keep > 1 ? 1 : keep;
-          cleaned = v[i] + (1 - v[i]) * c * (1 - keep);
+          cleaned = v[i] + (1 - v[i]) * c * (1 - keep) * pw;
         }
         v[i] = t * v[i] + (1 - t) * cleaned;
       }
@@ -155,6 +234,7 @@ export function enhanceData(data, w, h, mode, strength = 0.5, boost = 0, mask = 
   const white = 0.97 - 0.20 * strength; // sáng hơn mức này → trắng hẳn
   const black = 0.15 + 0.35 * strength; // tối hơn mức này → đen hẳn
   const gamma = 1 + 0.6 * strength;
+  const cBlack = 0.03 + 0.12 * strength, cWhite = 0.99 - 0.14 * strength; // riêng cho bộ lọc màu
   for (let i = 0, p = 0; i < n; i++, p += 4) {
     let t = (v[i] + amount * (v[i] - m[i]) - black) / (white - black);
     t = t < 0 ? 0 : t > 1 ? 1 : t;
@@ -162,11 +242,16 @@ export function enhanceData(data, w, h, mode, strength = 0.5, boost = 0, mask = 
     if (mode === 'bw') {
       data[p] = data[p + 1] = data[p + 2] = t < 0.5 ? 0 : 255;
     } else if (mode === 'color') {
-      // Giữ màu gốc, chỉ đổi độ sáng; chỗ đã về trắng thì trắng hẳn.
-      const k = (255 * t) / Math.max(1, gray[i]);
-      data[p] = t >= 1 ? 255 : Math.min(255, data[p] * k);
-      data[p + 1] = t >= 1 ? 255 : Math.min(255, data[p + 1] * k);
-      data[p + 2] = t >= 1 ? 255 : Math.min(255, data[p + 2] * k);
+      // Bộ lọc màu: chia từng kênh màu cho độ sáng giấy tại chỗ (hết bóng, giấy về trắng) rồi kéo
+      // tương phản nhẹ. Không ép về đen như bộ lọc chữ, để mảng màu in trên giấy giữ đúng màu.
+      const b0 = before[i];
+      const lift = b0 < 1 && v[i] > b0 ? (v[i] - b0) / (1 - b0) : 0; // phần đã được làm sạch về trắng
+      for (let c = 0; c < 3; c++) {
+        let q = data[p + c] / paper[i];
+        if (lift > 0) q += (1 - q) * Math.min(1, lift);
+        q = (q - cBlack) / (cWhite - cBlack);
+        data[p + c] = q <= 0 ? 0 : q >= 1 ? 255 : 255 * q;
+      }
     } else {
       data[p] = data[p + 1] = data[p + 2] = 255 * t;
     }
