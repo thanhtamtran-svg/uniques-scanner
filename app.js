@@ -2,10 +2,10 @@
 // Chụp xong máy tự tìm mép, làm phẳng, làm sạch, làm rõ chữ; chỉnh sửa là tuỳ chọn.
 // Mọi xử lý chạy trong trình duyệt; không gửi ảnh đi đâu.
 import { scanDocument, extractDocument, createCornerEditor } from './vendor/scanic/scanic.js';
-import { enhance } from './enhance.js?v=0.20.0';
-import { dewarp, isReady as flattenReady, DOWNLOAD_MB as FLATTEN_MB } from './dewarp.js?v=0.20.0';
-import { detectTextMask, isReady as textReady, DOWNLOAD_MB as TEXT_MB } from './textmask.js?v=0.20.0';
-import { saveScan, listScans, countScans, deleteScan, requestPersistence } from './library.js?v=0.20.0';
+import { enhance } from './enhance.js?v=0.20.1';
+import { dewarp, isReady as flattenReady, DOWNLOAD_MB as FLATTEN_MB } from './dewarp.js?v=0.20.1';
+import { detectTextMask, isReady as textReady, DOWNLOAD_MB as TEXT_MB } from './textmask.js?v=0.20.1';
+import { saveScan, listScans, countScans, deleteScan, requestPersistence } from './library.js?v=0.20.1';
 
 // iOS Safari giới hạn diện tích một canvas (~16,7 triệu điểm ảnh). Giữ cạnh dài <= 4096
 // (ảnh 12 MP của iPhone giữ nguyên; ảnh 24/48 MP được thu nhỏ), vẫn đủ cho A4 ở 300 DPI.
@@ -1011,6 +1011,8 @@ function openViewer(it, files, urls) {
     const fig = document.createElement('figure');
     const im = document.createElement('img');
     im.src = urls[i]; im.alt = `Page ${i + 1} of ${files.length}`; im.loading = 'lazy';
+    // Mặc định trang vừa trọn màn hình; bấm để phóng to bằng bề rộng (đọc chữ nhỏ), bấm lần nữa để thu lại.
+    im.addEventListener('click', () => { im.classList.toggle('zoomed'); if (im.classList.contains('zoomed')) fig.scrollIntoView({ block: 'start' }); });
     const cap = document.createElement('figcaption');
     const n = document.createElement('span');
     n.textContent = `Page ${i + 1} of ${files.length}`;

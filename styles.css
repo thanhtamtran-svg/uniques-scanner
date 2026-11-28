@@ -336,7 +336,11 @@ label.check input { width: 24px; height: 24px; flex: none; margin: 0; }
 /* ===== Xem một bản đã lưu ===== */
 .library-item img.clickable { cursor: zoom-in; }
 .viewer-pages { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; background: var(--stage); padding: 16px; display: grid; gap: 24px; justify-items: center; align-content: start; }
-.viewer-pages figure { margin: 0; width: 100%; max-width: 720px; display: grid; gap: 8px; }
-.viewer-pages img { display: block; width: 100%; height: auto; background: #fff; }
+/* Mỗi trang vừa trọn vùng xem (không phải cuộn để thấy hết một trang); nhiều trang thì cuộn sang trang kế.
+   160px = thanh trên 64 + đệm 32 + dòng chú thích 48 + khe 16. Bấm vào trang để phóng to bằng bề rộng, bấm lần nữa để thu lại. */
+.viewer-pages figure { margin: 0; width: 100%; max-width: 720px; display: grid; gap: 8px; justify-items: center; }
+.viewer-pages img { display: block; width: auto; height: auto; max-width: 100%; max-height: calc(100vh - 160px); max-height: calc(100dvh - 160px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); background: #fff; cursor: zoom-in; }
+.viewer-pages img.zoomed { width: 100%; max-height: none; cursor: zoom-out; }
+.viewer-pages figcaption { width: 100%; }
 .viewer-pages figcaption { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: #F9F3EA; font-family: var(--font-mono); font-size: 13px; }
 .viewer-pages figcaption .btn { min-height: 40px; padding: 0 12px; font-size: 14px; }
