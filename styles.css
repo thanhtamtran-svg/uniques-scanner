@@ -163,6 +163,8 @@ label.check input { width: 24px; height: 24px; flex: none; margin: 0; }
 .zpct { min-width: 48px; text-align: center; font-family: var(--font-mono); font-size: 12px; line-height: 16px; }
 @media (max-width: 599px) { .wide-only { display: none; } }
 #stageImg { display: block; flex: none; background: #fff; }
+/* Đang dựng bản xem trước cỡ nhỏ (U25): làm mờ nhẹ hình thay vì che cả màn hình. */
+#stage.pending #stageImg { opacity: .55; }
 
 .thumbs { display: flex; gap: 8px; padding: 8px 16px 12px; overflow-x: auto; background: var(--stage); }
 .thumbs button { position: relative; flex: none; padding: 2px; border: 2px solid transparent; border-radius: 8px; background: none; cursor: pointer; opacity: .72; }
