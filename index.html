@@ -11,7 +11,7 @@
   <link rel="stylesheet" href="vendor/fonts/fonts.css">
   <title>UnIqueS Scanner</title>
   <meta name="apple-mobile-web-app-title" content="UnIqueS Scan">
-  <link rel="stylesheet" href="styles.css?v=0.12.0">
+  <link rel="stylesheet" href="styles.css?v=0.13.0">
 </head>
 <body>
   <!-- Bộ biểu tượng dùng chung (vẽ bằng nét, đổi màu theo chữ). Dùng: <svg class="icon"><use href="#i-tên"/></svg> -->
@@ -35,6 +35,7 @@
     <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></symbol>
     <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 15V3"/><path d="m7 8 5-5 5 5"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></symbol>
     <symbol id="i-check-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m8 12.5 2.8 2.8L16 9.5"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.5l-2-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2Z"/></symbol>
   </svg>
 
   <!-- Screen 1: Start -->
@@ -67,13 +68,17 @@
           <input id="fileStart" class="visually-hidden" type="file" accept="image/*" multiple>
         </label>
       </div>
+      <button id="libraryBtn" class="action library-entry" type="button">
+        <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-folder"/></svg>
+        <span class="txt"><span class="lbl">My scans</span><span class="sub" id="libraryCount">Saved on this device</span></span>
+      </button>
     </div>
     <footer class="home-foot">
       <span class="foot-line">© 2026 Tam Tran Thanh. All rights reserved.</span>
       <span class="foot-line">
         <a href="mailto:info@uniques.vn" aria-label="Contact us by email at info@uniques.vn">Contact</a>
         <span aria-hidden="true">·</span>
-        <span id="ver">v0.12.0</span>
+        <span id="ver">v0.13.0</span>
       </span>
     </footer>
   </main>
@@ -170,6 +175,7 @@
       <div id="saveResult" hidden>
         <img class="mascot-done" src="brand/mascot.png" alt="" width="480" height="470">
         <p class="save-ok"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-check-circle"/></svg><span id="saveInfo"></span></p>
+        <p id="saveKept" class="note center"></p>
         <button id="saveShare" class="btn primary big" type="button" hidden><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-share"/></svg><span>Share / Save to Files</span></button>
         <div id="saveLinks" class="links"></div>
         <button id="newScanSave" class="btn big" type="button">Start a new scan</button>
@@ -177,9 +183,20 @@
     </div>
   </section>
 
+  <!-- My scans: finished files kept on this device -->
+  <section id="library" class="screen" hidden>
+    <header class="topbar">
+      <button id="libraryBack" class="btn" type="button"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-chevron-left"/></svg><span>Home</span></button>
+      <span class="title">My scans</span>
+    </header>
+    <p class="note">Kept only on this device, in this browser. Nothing is uploaded.</p>
+    <p id="libraryEmpty" class="empty" hidden>No saved scans yet. Files you create are kept here automatically.</p>
+    <ul id="libraryList" class="library-list"></ul>
+  </section>
+
   <div id="busy" role="status" aria-live="polite" hidden><img class="mascot-wait" src="brand/mascot.png" alt="" width="480" height="470"><div class="wait-bar"><i></i></div><p id="busyText">Working…</p></div>
 
   <script src="vendor/jspdf.umd.min.js"></script>
-  <script type="module" src="app.js?v=0.12.0"></script>
+  <script type="module" src="app.js?v=0.13.0"></script>
 </body>
 </html>

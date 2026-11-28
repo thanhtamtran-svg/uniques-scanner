@@ -2,9 +2,10 @@
 // Chụp xong máy tự tìm mép, làm phẳng, làm sạch, làm rõ chữ; chỉnh sửa là tuỳ chọn.
 // Mọi xử lý chạy trong trình duyệt; không gửi ảnh đi đâu.
 import { scanDocument, extractDocument, createCornerEditor } from './vendor/scanic/scanic.js';
-import { enhance } from './enhance.js?v=0.12.0';
-import { dewarp } from './dewarp.js?v=0.12.0';
-import { detectTextMask } from './textmask.js?v=0.12.0';
+import { enhance } from './enhance.js?v=0.13.0';
+import { dewarp } from './dewarp.js?v=0.13.0';
+import { detectTextMask } from './textmask.js?v=0.13.0';
+import { addScan, listScans, countScans, deleteScan, requestPersistence } from './library.js?v=0.13.0';
 
 // iOS Safari giới hạn diện tích một canvas (~16,7 triệu điểm ảnh). Giữ cạnh dài <= 4096
 // (ảnh 12 MP của iPhone giữ nguyên; ảnh 24/48 MP được thu nhỏ), vẫn đủ cho A4 ở 300 DPI.
@@ -85,7 +86,7 @@ function icon(name) {
   return svg;
 }
 function show(id) {
-  for (const s of ['home', 'review', 'crop', 'sort', 'save']) $(s).hidden = s !== id;
+  for (const s of ['home', 'review', 'crop', 'sort', 'save', 'library']) $(s).hidden = s !== id;
   if (id === 'home') renderHome();
   window.scrollTo(0, 0);
 }
@@ -95,6 +96,9 @@ function renderHome() {
   $('resumeBox').hidden = n === 0;
   $('startBox').hidden = n > 0;
   $('resumeInfo').textContent = n ? `${n} ${n === 1 ? 'page' : 'pages'} in progress` : '';
+  countScans()
+    .then((k) => { $('libraryCount').textContent = k ? `${k} saved on this device` : 'Saved on this device'; })
+    .catch(() => { $('libraryCount').textContent = 'Not available in this browser'; });
 }
 function startNewScan() {
   const n = pages.length;
@@ -507,6 +511,7 @@ function cleanName() {
   return n || defaultName();
 }
 function resetSaveResult() {
+  $('saveKept').textContent = '';
   saveUrls.forEach((u) => URL.revokeObjectURL(u));
   saveUrls = []; saveFiles = [];
   $('saveResult').hidden = true;
@@ -566,6 +571,7 @@ $('saveMake').addEventListener('click', async () => {
     const total = saveFiles.reduce((s, f) => s + f.size, 0);
     $('saveInfo').textContent = `${saveFiles.length} ${saveFiles.length === 1 ? 'file' : 'files'} · ${pages.length} ${pages.length === 1 ? 'page' : 'pages'} · ${(total / 1024 / 1024).toFixed(1)} MB`;
     $('saveShare').hidden = !(navigator.canShare && navigator.canShare({ files: saveFiles }));
+    await keepInLibrary(name);
     $('saveMake').hidden = true;
     $('saveResult').hidden = false;
     busy(null);
@@ -575,6 +581,96 @@ $('saveShare').addEventListener('click', async () => {
   try { await navigator.share({ files: saveFiles, title: cleanName() }); }
   catch (e) { if (e.name !== 'AbortError') report(e); }
 });
+
+// ---------- Kho bản quét đã lưu trên máy ("My scans") ----------
+// Mỗi lần tạo file, file thành phẩm được cất vào kho trên chính máy này. Không cất ảnh chụp gốc.
+async function makeThumb(blob) {
+  const img = await blobToImage(blob);
+  const s = Math.min(1, 240 / Math.max(img.naturalWidth, img.naturalHeight));
+  const c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round(img.naturalWidth * s)); c.height = Math.max(1, Math.round(img.naturalHeight * s));
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+  const out = await canvasToBlob(c, 0.8);
+  freeCanvas(c);
+  return out;
+}
+async function keepInLibrary(name) {
+  try {
+    await addScan({
+      name, format: saveFormat, pages: pages.length,
+      files: saveFiles.map((f) => ({ name: f.name, type: f.type, blob: f.slice(0, f.size, f.type) })),
+      thumb: await makeThumb(pages[0].resultBlob),
+    });
+    requestPersistence();
+    $('saveKept').textContent = 'Also kept in My scans on this device.';
+    $('saveKept').className = 'note center';
+  } catch (e) {
+    console.error(e);
+    $('saveKept').textContent = 'Could not keep a copy in My scans. Download the file now.';
+    $('saveKept').className = 'note center warn';
+  }
+}
+function fmtSize(bytes) { return bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`; }
+let libraryUrls = [];
+async function showLibrary() {
+  show('library');
+  libraryUrls.forEach((u) => URL.revokeObjectURL(u));
+  libraryUrls = [];
+  const list = $('libraryList');
+  list.innerHTML = '';
+  let items = [];
+  try { items = await listScans(); }
+  catch (e) { $('libraryEmpty').hidden = false; $('libraryEmpty').textContent = 'Saved scans are not available in this browser.'; return; }
+  $('libraryEmpty').hidden = items.length > 0;
+  for (const it of items) {
+    const li = document.createElement('li');
+    li.className = 'library-item';
+    const img = document.createElement('img');
+    img.alt = '';
+    if (it.thumb) { const u = URL.createObjectURL(it.thumb); libraryUrls.push(u); img.src = u; }
+    const info = document.createElement('div');
+    info.className = 'info';
+    const title = document.createElement('strong');
+    title.textContent = it.name;
+    const meta = document.createElement('span');
+    const date = new Date(it.createdAt).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+    meta.textContent = `${it.format.toUpperCase()} · ${it.pages} ${it.pages === 1 ? 'page' : 'pages'} · ${fmtSize(it.size)} · ${date}`;
+    info.append(title, meta);
+    const row = document.createElement('div');
+    row.className = 'row';
+    const files = it.files.map((f) => new File([f.blob], f.name, { type: f.type }));
+    if (navigator.canShare && navigator.canShare({ files })) {
+      const share = document.createElement('button');
+      share.className = 'btn'; share.type = 'button';
+      share.append(icon('share'), Object.assign(document.createElement('span'), { textContent: 'Share' }));
+      share.addEventListener('click', async () => {
+        try { await navigator.share({ files, title: it.name }); } catch (e) { if (e.name !== 'AbortError') report(e); }
+      });
+      row.appendChild(share);
+    }
+    files.forEach((f, i) => {
+      const u = URL.createObjectURL(f); libraryUrls.push(u);
+      const a = document.createElement('a');
+      a.className = 'btn'; a.href = u; a.download = f.name;
+      a.setAttribute('aria-label', `Download ${f.name}`);
+      a.append(icon('download'), Object.assign(document.createElement('span'), { textContent: files.length > 1 ? `Page ${i + 1}` : 'Download' }));
+      row.appendChild(a);
+    });
+    const del = document.createElement('button');
+    del.className = 'btn icon-only'; del.type = 'button';
+    del.setAttribute('aria-label', `Delete ${it.name}`);
+    del.appendChild(icon('trash'));
+    del.addEventListener('click', async () => {
+      if (!confirm(`Delete “${it.name}” from this device? This cannot be undone.`)) return;
+      try { await deleteScan(it.id); showLibrary(); } catch (e) { report(e); }
+    });
+    row.appendChild(del);
+    li.append(img, info, row);
+    list.appendChild(li);
+  }
+}
+$('libraryBtn').addEventListener('click', showLibrary);
+$('libraryBack').addEventListener('click', () => show('home'));
 
 show('home');
 

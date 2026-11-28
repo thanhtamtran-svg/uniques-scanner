@@ -225,3 +225,17 @@ label.check input { width: 24px; height: 24px; flex: none; margin: 0; }
   .app-name span { font-size: 26px; line-height: 28px; }
   .home-foot { padding: 8px 24px 16px; }
 }
+
+/* ===== Kho bản quét đã lưu (My scans) ===== */
+.library-entry { margin-top: 12px; }
+.center { text-align: center; }
+.empty { margin: 32px 24px; text-align: center; font-size: 15px; line-height: 24px; color: var(--muted); }
+.library-list { flex: 1; min-height: 0; overflow-y: auto; margin: 0; padding: 8px 16px 24px; list-style: none; display: grid; gap: 12px; align-content: start; width: 100%; max-width: 560px; align-self: center; }
+.library-item { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 8px 16px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
+.library-item img { width: 56px; height: 72px; object-fit: cover; border-radius: 4px; background: #fff; border: 1px solid var(--border); }
+.library-item .info { display: grid; gap: 4px; align-content: center; min-width: 0; }
+.library-item strong { font-size: 15px; line-height: 20px; font-weight: 600; overflow-wrap: anywhere; }
+.library-item .info span { font-size: 13px; line-height: 20px; color: var(--muted); }
+.library-item .row { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; }
+.library-item .row .btn.icon-only { margin-left: auto; }
+.library-item .row .btn.icon-only .icon { color: var(--warning); }
