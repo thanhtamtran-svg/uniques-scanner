@@ -2,10 +2,10 @@
 // Chụp xong máy tự tìm mép, làm phẳng, làm sạch, làm rõ chữ; chỉnh sửa là tuỳ chọn.
 // Mọi xử lý chạy trong trình duyệt; không gửi ảnh đi đâu.
 import { scanDocument, extractDocument, createCornerEditor } from './vendor/scanic/scanic.js';
-import { enhance } from './enhance.js?v=0.16.3';
-import { dewarp, isReady as flattenReady, DOWNLOAD_MB as FLATTEN_MB } from './dewarp.js?v=0.16.3';
-import { detectTextMask, isReady as textReady, DOWNLOAD_MB as TEXT_MB } from './textmask.js?v=0.16.3';
-import { addScan, listScans, countScans, deleteScan, requestPersistence } from './library.js?v=0.16.3';
+import { enhance } from './enhance.js?v=0.17.0';
+import { dewarp, isReady as flattenReady, DOWNLOAD_MB as FLATTEN_MB } from './dewarp.js?v=0.17.0';
+import { detectTextMask, isReady as textReady, DOWNLOAD_MB as TEXT_MB } from './textmask.js?v=0.17.0';
+import { addScan, listScans, countScans, deleteScan, requestPersistence } from './library.js?v=0.17.0';
 
 // iOS Safari giới hạn diện tích một canvas (~16,7 triệu điểm ảnh). Giữ cạnh dài <= 4096
 // (ảnh 12 MP của iPhone giữ nguyên; ảnh 24/48 MP được thu nhỏ), vẫn đủ cho A4 ở 300 DPI.
@@ -720,7 +720,16 @@ $('saveGo').addEventListener('click', async () => {
       $('saveLinks').querySelector('a').click();
       $('saveDoneText').textContent = 'Your file is ready and the download has started. If nothing happened, use the link below.';
     } else {
-      $('saveDoneText').textContent = `${saveFiles.length} images are ready. Download them one by one below, or share them together.`;
+      // Nhieu anh: bat dau tai lan luot tung file (cach nhau mot nhip de trinh duyet khong bo sot).
+      // Trinh duyet co the hoi "cho phep tai nhieu file"; ung dung khong biet no cho hay chan.
+      const links = [...$('saveLinks').querySelectorAll('a')];
+      $('saveResult').hidden = false;
+      for (let i = 0; i < links.length; i++) {
+        $('saveDoneText').textContent = `Starting download ${i + 1} of ${links.length}…`;
+        links[i].click();
+        await new Promise((r) => setTimeout(r, 350));
+      }
+      $('saveDoneText').textContent = `${links.length} downloads started. If your browser asked, allow multiple downloads. Any image that did not arrive can be downloaded below.`;
     }
     $('saveResult').hidden = false;
   } catch (e) {
