@@ -2,10 +2,11 @@
 // Chụp xong máy tự tìm mép, làm phẳng, làm sạch, làm rõ chữ; chỉnh sửa là tuỳ chọn.
 // Mọi xử lý chạy trong trình duyệt; không gửi ảnh đi đâu.
 import { scanDocument, extractDocument, createCornerEditor } from './vendor/scanic/scanic.js';
-import { enhance } from './enhance.js?v=0.22.0';
-import { dewarp, isReady as flattenReady, DOWNLOAD_MB as FLATTEN_MB } from './dewarp.js?v=0.22.0';
-import { detectTextMask, isReady as textReady, DOWNLOAD_MB as TEXT_MB } from './textmask.js?v=0.22.0';
-import { saveScan, listScans, countScans, deleteScan, requestPersistence } from './library.js?v=0.22.0';
+import { enhance } from './enhance.js?v=0.23.0';
+import { dewarp, isReady as flattenReady, DOWNLOAD_MB as FLATTEN_MB } from './dewarp.js?v=0.23.0';
+import { detectTextMask, isReady as textReady, DOWNLOAD_MB as TEXT_MB } from './textmask.js?v=0.23.0';
+import { suggestDocType } from './naming.js?v=0.23.0';
+import { saveScan, listScans, countScans, deleteScan, requestPersistence } from './library.js?v=0.23.0';
 
 // iOS Safari giới hạn diện tích một canvas (~16,7 triệu điểm ảnh). Giữ cạnh dài <= 4096
 // (ảnh 12 MP của iPhone giữ nguyên; ảnh 24/48 MP được thu nhỏ), vẫn đủ cho A4 ở 300 DPI.
@@ -146,7 +147,7 @@ function startNewScan() {
   if (n && unsaved && !confirm(`Start a new scan? The current ${n === 1 ? 'page has' : n + ' pages have'} not been saved and will be discarded.`)) return;
   for (const p of pages) if (p.thumbUrl) URL.revokeObjectURL(p.thumbUrl);
   pages.length = 0; cur = 0; zoom = 1; unsaved = false;
-  sessionName = ''; scanId = ''; lastKept = false; saveFormat = null; formatChosen = false; pdfCache = { key: '', blob: null, promise: null };
+  sessionName = ''; sessionStamp = ''; nameEdited = false; nameLocked = false; clearTimeout(naming.timer); naming = { key: '', type: null, running: naming.running, timer: 0 }; scanId = ''; lastKept = false; saveFormat = null; formatChosen = false; pdfCache = { key: '', blob: null, promise: null };
   closeSheets();
   resetSaveResult();
   show('home');
@@ -379,6 +380,7 @@ function showReview() {
   $('pageNote').className = 'note' + (notes.length ? ' warn' : '');
   $('stageImg').src = p.thumbUrl;
   $('toolSort').disabled = pages.length < 2; // một trang thì không có gì để sắp xếp
+  queueNaming();
   if (isWide() && $('sheetMore').hidden) { syncFilterSheet(); $('sheetFilter').hidden = false; markTools(); }
   const strip = $('thumbs');
   strip.innerHTML = '';
@@ -667,10 +669,49 @@ let scanId = '';                                        // mã của lượt qu�
 let lastKept = false, savedName = '';                   // lần cất gần nhất vào My scans có thành công không; tên đã dùng
 let formatChosen = false;                               // người dùng đã tự chọn định dạng trong lượt quét này chưa
 let pdfCache = { key: '', blob: null, promise: null };  // PDF đã tạo, dùng lại khi các trang không đổi
-function defaultName() {
-  const d = new Date();
-  const z = (n) => String(n).padStart(2, '0');
-  return `Scan_${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}_${z(d.getHours())}${z(d.getMinutes())}`;
+// Tên mặc định: <Loại giấy tờ hoặc "Scan">_<ngày quét>_<giờ quét>. Ngày giờ là lúc quét, chốt một lần cho cả lượt quét.
+let sessionStamp = '';
+function scanStamp() {
+  if (!sessionStamp) {
+    const d = new Date();
+    const z = (n) => String(n).padStart(2, '0');
+    sessionStamp = `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}_${z(d.getHours())}${z(d.getMinutes())}`;
+  }
+  return sessionStamp;
+}
+function suggestedType() { return naming.type && naming.key === namingKey() ? naming.type : null; }
+function defaultName() { return `${suggestedType() || 'Scan'}_${scanStamp()}`; }
+
+// ---- Gợi ý loại giấy tờ (U23): đọc chữ trang đầu ở nền, không chặn việc gì. Lỗi thì lặng lẽ dùng tên "Scan_…". ----
+let naming = { key: '', type: null, running: false, timer: 0 };
+let nameEdited = false; // người dùng đã tự gõ tên: không bao giờ ghi đè
+let nameLocked = false; // đã lưu một lần với tên này: không tự đổi nữa trong lượt quét
+function namingKey() { const p = pages[0]; return p && p.flatBlob ? `${p.id}:${p.flatBlob.size}:${p.rotation}` : ''; }
+function queueNaming() {
+  clearTimeout(naming.timer);
+  if (nameEdited || nameLocked || !pages.length) return;
+  const key = namingKey();
+  if (!key || naming.key === key || naming.running) return;
+  naming.timer = setTimeout(runNaming, 800); // chờ màn hình xem trước yên rồi mới đọc
+}
+async function runNaming() {
+  const key = namingKey();
+  if (!key || naming.running || nameEdited || nameLocked) return;
+  if (working) { naming.timer = setTimeout(runNaming, 800); return; } // đang xử lý trang: đợi xong rồi mới đọc chữ
+  naming.running = true;
+  let type = null;
+  try { type = await suggestDocType(pages[0].resultBlob); }
+  catch (e) { console.warn('Name suggestion skipped:', e); }
+  naming.running = false;
+  if (key !== namingKey()) { queueNaming(); return; } // trang đã đổi trong lúc đọc: bỏ kết quả cũ
+  naming.key = key; naming.type = type;
+  applySuggestedName();
+}
+// Đưa tên gợi ý vào ô tên nếu người dùng chưa đụng tới và chưa có lần lưu nào đang / đã chạy.
+function applySuggestedName() {
+  if (nameEdited || nameLocked || saveBusy) return;
+  sessionName = defaultName();
+  if (!$('save').hidden) { $('saveName').value = sessionName; resetSaveResult(); }
 }
 function cleanName() {
   const n = $('saveName').value.trim().replace(/\.(pdf|jpe?g)$/i, '').replace(/[\\/:*?"<>|]+/g, '-');
@@ -750,6 +791,7 @@ function updateSaveForm() {
   const hint = mode === 'share' && !pdf && isApplePhone() ? 'Choose “Save Image” in the share menu.' : '';
   $('saveHint').textContent = hint;
   $('saveInfo').hidden = !$('saveResult').hidden;
+  $('nameHint').hidden = !(suggestedType() && !nameEdited && $('saveName').value === defaultName());
 }
 function resetSaveResult() {
   saveUrls.forEach((u) => URL.revokeObjectURL(u));
@@ -765,14 +807,14 @@ $('saveBtn').addEventListener('click', async () => {
   // Khi người dùng đã tự chọn định dạng trong lượt quét này thì giữ lựa chọn đó.
   if (!formatChosen) saveFormat = pages.length > 1 ? 'pdf' : 'jpg';
   document.querySelectorAll('input[name="format"]').forEach((r) => { r.checked = r.value === saveFormat; });
-  if (!sessionName) sessionName = defaultName();
+  if (!sessionName || (!nameEdited && !nameLocked)) sessionName = defaultName();
   $('saveName').value = sessionName;
   resetSaveResult();
   show('save');
   prepareForShare();
 });
 $('saveBack').addEventListener('click', () => { resetSaveResult(); showReview(); });
-$('saveName').addEventListener('input', () => { sessionName = $('saveName').value; resetSaveResult(); });
+$('saveName').addEventListener('input', () => { sessionName = $('saveName').value; nameEdited = true; resetSaveResult(); });
 document.querySelectorAll('input[name="format"]').forEach((r) => r.addEventListener('change', () => {
   if (r.checked) { saveFormat = r.value; formatChosen = true; resetSaveResult(); prepareForShare(); }
 }));
@@ -814,6 +856,7 @@ async function commitFiles(files, name, sig) {
     links.appendChild(a);
   }
   savedName = name;
+  nameLocked = true; // từ đây tên không tự đổi nữa trong lượt quét này
   lastKept = await keepInLibrary(name);
   saveKey = sig;
   // Chỉ coi là "đã lưu" khi bản trong My scans cất được; nếu không thì vẫn giữ cảnh báo rời trang.
@@ -1098,4 +1141,4 @@ show('home');
 
 // Dùng khi kiểm thử trên máy tính (đưa ảnh mẫu vào mà không cần camera).
 // Chỉ bật khi chạy trên chính máy tính; bản trên mạng không có lối này.
-if (['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) window.__scanner = { addFiles, pages, enhance, get scanId() { return scanId; }, get cur() { return cur; }, get saveFiles() { return saveFiles; }, get unsaved() { return unsaved; } };
+if (['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) window.__scanner = { addFiles, pages, enhance, get naming() { return naming; }, get scanId() { return scanId; }, get cur() { return cur; }, get saveFiles() { return saveFiles; }, get unsaved() { return unsaved; } };
