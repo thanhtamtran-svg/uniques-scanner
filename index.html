@@ -11,7 +11,7 @@
   <link rel="stylesheet" href="vendor/fonts/fonts.css">
   <title>UnIqueS Scanner</title>
   <meta name="apple-mobile-web-app-title" content="UnIqueS Scan">
-  <link rel="stylesheet" href="styles.css?v=0.15.0">
+  <link rel="stylesheet" href="styles.css?v=0.16.0">
 </head>
 <body>
   <!-- Bộ biểu tượng dùng chung (vẽ bằng nét, đổi màu theo chữ). Dùng: <svg class="icon"><use href="#i-tên"/></svg> -->
@@ -81,7 +81,7 @@
       <span class="foot-line">
         <a href="mailto:info@uniques.vn" aria-label="Contact us by email at info@uniques.vn">Contact</a>
         <span aria-hidden="true">·</span>
-        <span id="ver">v0.15.0</span>
+        <span id="ver">v0.16.0</span>
       </span>
     </footer>
   </main>
@@ -205,6 +205,12 @@
           <span class="txt"><span class="lbl">JPG images</span><span class="sub">One image for each page</span></span>
           <span class="radio" aria-hidden="true"></span>
         </label>
+        <label class="option" id="optPhotos" hidden>
+          <input class="visually-hidden" type="radio" name="format" value="photos">
+          <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-share"/></svg>
+          <span class="txt"><span class="lbl">Save to Photos</span><span class="sub">Opens the share sheet. Tap “Save Image” there.</span></span>
+          <span class="radio" aria-hidden="true"></span>
+        </label>
       </fieldset>
       <div id="saveResult" hidden>
         <p class="save-ok"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-check-circle"/></svg><span id="saveDoneText"></span></p>
@@ -255,6 +261,6 @@
   </div>
 
   <script src="vendor/jspdf.umd.min.js"></script>
-  <script type="module" src="app.js?v=0.15.0"></script>
+  <script type="module" src="app.js?v=0.16.0"></script>
 </body>
 </html>

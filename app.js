@@ -2,10 +2,10 @@
 // Chụp xong máy tự tìm mép, làm phẳng, làm sạch, làm rõ chữ; chỉnh sửa là tuỳ chọn.
 // Mọi xử lý chạy trong trình duyệt; không gửi ảnh đi đâu.
 import { scanDocument, extractDocument, createCornerEditor } from './vendor/scanic/scanic.js';
-import { enhance } from './enhance.js?v=0.15.0';
-import { dewarp, isReady as flattenReady, DOWNLOAD_MB as FLATTEN_MB } from './dewarp.js?v=0.15.0';
-import { detectTextMask, isReady as textReady, DOWNLOAD_MB as TEXT_MB } from './textmask.js?v=0.15.0';
-import { addScan, listScans, countScans, deleteScan, requestPersistence } from './library.js?v=0.15.0';
+import { enhance } from './enhance.js?v=0.16.0';
+import { dewarp, isReady as flattenReady, DOWNLOAD_MB as FLATTEN_MB } from './dewarp.js?v=0.16.0';
+import { detectTextMask, isReady as textReady, DOWNLOAD_MB as TEXT_MB } from './textmask.js?v=0.16.0';
+import { addScan, listScans, countScans, deleteScan, requestPersistence } from './library.js?v=0.16.0';
 
 // iOS Safari giới hạn diện tích một canvas (~16,7 triệu điểm ảnh). Giữ cạnh dài <= 4096
 // (ảnh 12 MP của iPhone giữ nguyên; ảnh 24/48 MP được thu nhỏ), vẫn đủ cho A4 ở 300 DPI.
@@ -605,9 +605,20 @@ function updateSaveForm() {
   $('sumSize').textContent = saveFiles.length ? fmtSize(saveFiles.reduce((t, f) => t + f.size, 0))
     : saveFormat === 'pdf' ? `about ${fmtSize(pageBytes)}` : fmtSize(pageBytes);
   $('saveGoLabel').textContent = saveBusy ? 'Preparing download…' : saveFailed ? 'Try again'
-    : saveFormat === 'pdf' ? 'Download PDF' : n === 1 ? 'Download JPG' : 'Download images';
+    : saveFormat === 'pdf' ? 'Download PDF' : saveFormat === 'photos' ? 'Save to Photos' : n === 1 ? 'Download JPG' : 'Download images';
   $('saveGo').disabled = saveBusy;
   $('saveGo').setAttribute('aria-busy', String(saveBusy));
+}
+// Trang web không được ghi thẳng vào ứng dụng Ảnh của iPhone. Đường duy nhất là mở bảng chia sẻ
+// của máy với các ảnh JPG; ở đó người dùng bấm "Save Image". Chỉ hiện lựa chọn này khi máy chia sẻ được file ảnh.
+function jpgFiles() {
+  const name = cleanName();
+  return pages.map((p, i) => new File([p.resultBlob],
+    pages.length === 1 ? `${name}.jpg` : `${name}-${String(i + 1).padStart(2, '0')}.jpg`, { type: 'image/jpeg' }));
+}
+function canSharePhotos() {
+  try { return !!(navigator.share && navigator.canShare && navigator.canShare({ files: [new File([new Blob(['x'])], 'x.jpg', { type: 'image/jpeg' })] })); }
+  catch (_) { return false; }
 }
 function resetSaveResult() {
   saveUrls.forEach((u) => URL.revokeObjectURL(u));
@@ -619,6 +630,7 @@ function resetSaveResult() {
 }
 $('saveBtn').addEventListener('click', async () => {
   await leaveSheets();
+  $('optPhotos').hidden = !canSharePhotos();
   $('saveName').value = defaultName();
   resetSaveResult();
   show('save');
@@ -678,6 +690,19 @@ $('saveGo').addEventListener('click', async () => {
   $('saveError').hidden = true;
   updateSaveForm();
   try {
+    if (saveFormat === 'photos') {
+      // Phải gọi chia sẻ NGAY trong lần bấm (trước mọi việc chờ khác), nếu không Safari sẽ từ chối.
+      let opened = true;
+      try { await navigator.share({ files: jpgFiles() }); }
+      catch (e) { if (e.name === 'AbortError') opened = false; else throw e; }
+      if (saveKey !== saveSignature()) { await buildFiles(); saveKey = saveSignature(); }
+      // Ứng dụng không biết người dùng đã bấm "Save Image" hay chưa, nên không nói "đã lưu".
+      $('saveDoneText').textContent = opened
+        ? 'Share sheet closed. If you tapped “Save Image”, your pages are now in Photos.'
+        : 'Nothing was shared. Tap “Save to Photos” to try again, or download the images below.';
+      $('saveResult').hidden = false;
+      return;
+    }
     if (saveKey !== saveSignature()) { await buildFiles(); saveKey = saveSignature(); }
     // Một file: bắt đầu tải ngay. Nhiều ảnh: trình duyệt thường chặn tải hàng loạt, nên để người dùng
     // tải từng ảnh hoặc chia sẻ một lượt. Không nói "đã lưu" vì trình duyệt mới chỉ bắt đầu tải.
@@ -718,7 +743,7 @@ async function makeThumb(blob) {
 async function keepInLibrary(name) {
   try {
     await addScan({
-      name, format: saveFormat, pages: pages.length,
+      name, format: saveFormat === 'pdf' ? 'pdf' : 'jpg', pages: pages.length,
       files: saveFiles.map((f) => ({ name: f.name, type: f.type, blob: f.slice(0, f.size, f.type) })),
       thumb: await makeThumb(pages[0].resultBlob),
     });
