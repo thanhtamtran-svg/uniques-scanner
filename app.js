@@ -2,16 +2,22 @@
 // Chụp xong máy tự tìm mép, làm phẳng, làm sạch, làm rõ chữ; chỉnh sửa là tuỳ chọn.
 // Mọi xử lý chạy trong trình duyệt; không gửi ảnh đi đâu.
 import { scanDocument, extractDocument, createCornerEditor } from './vendor/scanic/scanic.js';
-import { enhance } from './enhance.js?v=0.21.0';
-import { dewarp, isReady as flattenReady, DOWNLOAD_MB as FLATTEN_MB } from './dewarp.js?v=0.21.0';
-import { detectTextMask, isReady as textReady, DOWNLOAD_MB as TEXT_MB } from './textmask.js?v=0.21.0';
-import { saveScan, listScans, countScans, deleteScan, requestPersistence } from './library.js?v=0.21.0';
+import { enhance } from './enhance.js?v=0.22.0';
+import { dewarp, isReady as flattenReady, DOWNLOAD_MB as FLATTEN_MB } from './dewarp.js?v=0.22.0';
+import { detectTextMask, isReady as textReady, DOWNLOAD_MB as TEXT_MB } from './textmask.js?v=0.22.0';
+import { saveScan, listScans, countScans, deleteScan, requestPersistence } from './library.js?v=0.22.0';
 
 // iOS Safari giới hạn diện tích một canvas (~16,7 triệu điểm ảnh). Giữ cạnh dài <= 4096
 // (ảnh 12 MP của iPhone giữ nguyên; ảnh 24/48 MP được thu nhỏ), vẫn đủ cho A4 ở 300 DPI.
 const MAX_SIDE = 4096;
 const FILTER_NAMES = { color: 'Colour', clear: 'Clear text', bw: 'B&W', original: 'Original' };
-const DEFAULT_FILTER = 'color'; // mac dinh la ban co mau (chu san pham quyet dinh 2026-11-28)
+// Kiểu lọc mặc định do ứng dụng tự chọn cho từng trang (chủ sản phẩm quyết định 2026-11-28, U22):
+//  - tài liệu có màu  -> Colour, Contrast 50%, không làm đậm;
+//  - tài liệu trắng đen -> B&W, Contrast 100%, Darken faint text 100%.
+const AUTO_COLOUR = { filter: 'color', strength: 0.5, boost: 0 };
+const AUTO_MONO = { filter: 'bw', strength: 1, boost: 1 };
+// Từ bao nhiêu phần diện tích có màu thì coi là "tài liệu có màu". Chọn theo số đo trên ảnh mẫu (xem QUYET-DINH-THIET-KE.md).
+const COLOUR_SHARE_MIN = 0.02;
 
 const $ = (id) => document.getElementById(id);
 const pages = [];
@@ -139,7 +145,7 @@ function startNewScan() {
   // Chỉ hỏi khi còn thứ chưa được cất vào My scans; đã lưu rồi thì đi tiếp luôn.
   if (n && unsaved && !confirm(`Start a new scan? The current ${n === 1 ? 'page has' : n + ' pages have'} not been saved and will be discarded.`)) return;
   for (const p of pages) if (p.thumbUrl) URL.revokeObjectURL(p.thumbUrl);
-  pages.length = 0; cur = 0; zoom = 1; unsaved = false; sessionFilter = DEFAULT_FILTER;
+  pages.length = 0; cur = 0; zoom = 1; unsaved = false;
   sessionName = ''; scanId = ''; lastKept = false; saveFormat = null; formatChosen = false; pdfCache = { key: '', blob: null, promise: null };
   closeSheets();
   resetSaveResult();
@@ -149,9 +155,6 @@ function startNewScan() {
 // ---------- Lựa chọn gần nhất (nhớ trên máy này, thay cho mục Settings) ----------
 // Bộ lọc và công tắc tự làm sạch người dùng chọn lần trước được dùng cho trang mới.
 const PREFS = { clean: 'on' };
-// Bo loc: moi luot quet moi bat dau bang DEFAULT_FILTER. Trong cung mot luot quet, trang them sau dung
-// bo loc nguoi dung vua chon, de ca tai lieu dong nhat. Khong nho sang luot quet sau.
-let sessionFilter = DEFAULT_FILTER;
 function getPref(key) {
   try { return localStorage.getItem('pref-' + key) || PREFS[key]; } catch (_) { return PREFS[key]; }
 }
@@ -206,6 +209,42 @@ async function flattenWithModel(workCanvas, corners) {
 }
 
 // Từ ảnh chụp + 4 góc → trang phẳng (lưu lại) → áp bộ lọc.
+// Phần diện tích trang có màu thật (0..1). Đo trên ảnh thu nhỏ, sau khi khử ám màu của giấy / ánh đèn:
+// giấy trắng dưới đèn vàng không bị tính là "có màu". Bỏ 6% sát mỗi mép vì ở đó có thể dính mặt bàn.
+function colourShare(canvas) {
+  const s = Math.min(1, 256 / Math.max(canvas.width, canvas.height));
+  const w = Math.max(8, Math.round(canvas.width * s)), h = Math.max(8, Math.round(canvas.height * s));
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  const g = c.getContext('2d', { willReadFrequently: true });
+  g.drawImage(canvas, 0, 0, w, h);
+  const d = g.getImageData(0, 0, w, h).data;
+  freeCanvas(c);
+  const x0 = Math.floor(w * 0.06), x1 = Math.ceil(w * 0.94), y0 = Math.floor(h * 0.06), y1 = Math.ceil(h * 0.94);
+  // Màu của giấy = trung bình của 25% điểm sáng nhất.
+  const hist = new Uint32Array(256);
+  let n = 0;
+  for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { const i = (y * w + x) * 4; hist[Math.max(d[i], d[i + 1], d[i + 2])]++; n++; }
+  let cut = 255;
+  for (let acc = 0; cut > 0; cut--) { acc += hist[cut]; if (acc >= n * 0.25) break; }
+  let pr = 0, pg = 0, pb = 0, pn = 0;
+  for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+    const i = (y * w + x) * 4;
+    if (Math.max(d[i], d[i + 1], d[i + 2]) >= cut) { pr += d[i]; pg += d[i + 1]; pb += d[i + 2]; pn++; }
+  }
+  if (!pn) return 0;
+  const top = Math.max(pr, pg, pb) / pn || 1;
+  const kr = top / (pr / pn || 1), kg = top / (pg / pn || 1), kb = top / (pb / pn || 1);
+  let coloured = 0;
+  for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+    const i = (y * w + x) * 4;
+    const r = d[i] * kr, gg = d[i + 1] * kg, b = d[i + 2] * kb;
+    const mx = Math.max(r, gg, b), mn = Math.min(r, gg, b);
+    // Có màu: chênh lệch giữa các kênh rõ rệt (so với độ sáng) và không quá tối (mực đen hay ngả màu nhẹ).
+    if (mx > 70 && mx - mn > 45 && (mx - mn) / mx > 0.25) coloured++;
+  }
+  return coloured / n;
+}
 async function renderPage(page, workCanvas) {
   let flat = null;
   page.flattenNote = '';
@@ -227,6 +266,9 @@ async function renderPage(page, workCanvas) {
   }
   page.flatBlob = await canvasToBlob(flat, 0.95);
   page.textMask = null;
+  // Tự chọn kiểu lọc theo chính trang này, cho tới khi người dùng tự chỉnh.
+  page.colourShare = colourShare(flat);
+  if (page.autoFilter) Object.assign(page, page.colourShare >= COLOUR_SHARE_MIN ? AUTO_COLOUR : AUTO_MONO);
   await applyFilter(page, flat);
   freeCanvas(flat);
 }
@@ -267,9 +309,9 @@ function newPage(file) {
   return {
     id: nextId++, file,
     flatten: true, // luôn làm phẳng bằng AI; chỉ quay về kéo 4 góc khi AI lỗi
-    filter: sessionFilter,
+    filter: AUTO_COLOUR.filter, autoFilter: true, // autoFilter: ứng dụng còn được tự chọn kiểu lọc cho trang này
     clean: getPref('clean') === 'on',
-    strength: 0.5, boost: 0, rotation: 0,
+    strength: AUTO_COLOUR.strength, boost: AUTO_COLOUR.boost, rotation: 0, colourShare: null,
     corners: null, cropNote: '', flattenNote: '', cleanNote: '',
   };
 }
@@ -295,7 +337,7 @@ async function addFiles(files, replaceIdx = null) {
       const page = newPage(files[i]);
       if (replaceIdx !== null) { // chụp lại: giữ các lựa chọn của trang cũ
         const old = pages[replaceIdx];
-        Object.assign(page, { filter: old.filter, clean: old.clean, strength: old.strength, boost: old.boost, flatten: old.flatten });
+        Object.assign(page, { filter: old.filter, clean: old.clean, strength: old.strength, boost: old.boost, flatten: old.flatten, autoFilter: false });
       }
       await processInto(page);
       if (replaceIdx !== null) {
@@ -432,7 +474,7 @@ async function finishFilter() {
   for (let i = 0; i < pages.length; i++) {
     if (i === cur) continue;
     const p = pages[i];
-    Object.assign(p, { filter: src.filter, strength: src.strength, boost: src.boost, clean: src.clean });
+    Object.assign(p, { filter: src.filter, strength: src.strength, boost: src.boost, clean: src.clean, autoFilter: false });
     busyScope = `Page ${i + 1} of ${pages.length}`;
     await applyFilter(p, null);
   }
@@ -470,7 +512,8 @@ async function refilterCurrent() {
   p.strength = Number($('adjStrength').value) / 100;
   p.boost = Number($('adjBoost').value) / 100;
   p.clean = $('adjClean').checked;
-  sessionFilter = p.filter; setPref('clean', p.clean ? 'on' : 'off');
+  p.autoFilter = false; // người dùng đã tự chỉnh: ứng dụng không tự chọn lại cho trang này
+  setPref('clean', p.clean ? 'on' : 'off');
   try { await applyFilter(p, null); busy(null); showReview(); syncFilterSheet(); } catch (e) { report(e); }
 }
 $('toolFilter').addEventListener('click', async () => {
