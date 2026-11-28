@@ -2,10 +2,10 @@
 // Chụp xong máy tự tìm mép, làm phẳng, làm sạch, làm rõ chữ; chỉnh sửa là tuỳ chọn.
 // Mọi xử lý chạy trong trình duyệt; không gửi ảnh đi đâu.
 import { scanDocument, extractDocument, createCornerEditor } from './vendor/scanic/scanic.js';
-import { enhance } from './enhance.js?v=0.18.1';
-import { dewarp, isReady as flattenReady, DOWNLOAD_MB as FLATTEN_MB } from './dewarp.js?v=0.18.1';
-import { detectTextMask, isReady as textReady, DOWNLOAD_MB as TEXT_MB } from './textmask.js?v=0.18.1';
-import { addScan, listScans, countScans, deleteScan, requestPersistence } from './library.js?v=0.18.1';
+import { enhance } from './enhance.js?v=0.18.2';
+import { dewarp, isReady as flattenReady, DOWNLOAD_MB as FLATTEN_MB } from './dewarp.js?v=0.18.2';
+import { detectTextMask, isReady as textReady, DOWNLOAD_MB as TEXT_MB } from './textmask.js?v=0.18.2';
+import { addScan, listScans, countScans, deleteScan, requestPersistence } from './library.js?v=0.18.2';
 
 // iOS Safari giới hạn diện tích một canvas (~16,7 triệu điểm ảnh). Giữ cạnh dài <= 4096
 // (ảnh 12 MP của iPhone giữ nguyên; ảnh 24/48 MP được thu nhỏ), vẫn đủ cho A4 ở 300 DPI.
@@ -896,4 +896,5 @@ $('errorRetry').addEventListener('click', () => { const again = errorRetry; $('e
 show('home');
 
 // Dùng khi kiểm thử trên máy tính (đưa ảnh mẫu vào mà không cần camera).
-window.__scanner = { addFiles, pages, enhance, get cur() { return cur; }, get saveFiles() { return saveFiles; }, get unsaved() { return unsaved; } };
+// Chỉ bật khi chạy trên chính máy tính; bản trên mạng không có lối này.
+if (['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) window.__scanner = { addFiles, pages, enhance, get cur() { return cur; }, get saveFiles() { return saveFiles; }, get unsaved() { return unsaved; } };
