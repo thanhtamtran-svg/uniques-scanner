@@ -8,7 +8,7 @@ const IN_W = 496, IN_H = 720, GW = 31, GH = 45;
 let sessionPromise = null;
 // Cho màn hình chờ biết: mô hình đã nạp trong lần mở trang này chưa, và lần đầu phải tải khoảng bao nhiêu (mô hình làm phẳng + bộ chạy).
 let ready = false;
-export const DOWNLOAD_MB = 43;
+export const DOWNLOAD_MB = 32; // mo hinh lam phang ~31,8 MB (bo chay 10,6 MB da tai o buoc tim mep)
 export function isReady() { return ready; }
 
 async function getSession() {

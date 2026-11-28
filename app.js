@@ -2,10 +2,10 @@
 // Chụp xong máy tự tìm mép, làm phẳng, làm sạch, làm rõ chữ; chỉnh sửa là tuỳ chọn.
 // Mọi xử lý chạy trong trình duyệt; không gửi ảnh đi đâu.
 import { scanDocument, extractDocument, createCornerEditor } from './vendor/scanic/scanic.js';
-import { enhance } from './enhance.js?v=0.16.2';
-import { dewarp, isReady as flattenReady, DOWNLOAD_MB as FLATTEN_MB } from './dewarp.js?v=0.16.2';
-import { detectTextMask, isReady as textReady, DOWNLOAD_MB as TEXT_MB } from './textmask.js?v=0.16.2';
-import { addScan, listScans, countScans, deleteScan, requestPersistence } from './library.js?v=0.16.2';
+import { enhance } from './enhance.js?v=0.16.3';
+import { dewarp, isReady as flattenReady, DOWNLOAD_MB as FLATTEN_MB } from './dewarp.js?v=0.16.3';
+import { detectTextMask, isReady as textReady, DOWNLOAD_MB as TEXT_MB } from './textmask.js?v=0.16.3';
+import { addScan, listScans, countScans, deleteScan, requestPersistence } from './library.js?v=0.16.3';
 
 // iOS Safari giới hạn diện tích một canvas (~16,7 triệu điểm ảnh). Giữ cạnh dài <= 4096
 // (ảnh 12 MP của iPhone giữ nguyên; ảnh 24/48 MP được thu nhỏ), vẫn đủ cho A4 ở 300 DPI.
