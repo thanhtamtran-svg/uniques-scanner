@@ -2,15 +2,16 @@
 // Chụp xong máy tự tìm mép, làm phẳng, làm sạch, làm rõ chữ; chỉnh sửa là tuỳ chọn.
 // Mọi xử lý chạy trong trình duyệt; không gửi ảnh đi đâu.
 import { scanDocument, extractDocument, createCornerEditor } from './vendor/scanic/scanic.js';
-import { enhance } from './enhance.js?v=0.18.0';
-import { dewarp, isReady as flattenReady, DOWNLOAD_MB as FLATTEN_MB } from './dewarp.js?v=0.18.0';
-import { detectTextMask, isReady as textReady, DOWNLOAD_MB as TEXT_MB } from './textmask.js?v=0.18.0';
-import { addScan, listScans, countScans, deleteScan, requestPersistence } from './library.js?v=0.18.0';
+import { enhance } from './enhance.js?v=0.18.1';
+import { dewarp, isReady as flattenReady, DOWNLOAD_MB as FLATTEN_MB } from './dewarp.js?v=0.18.1';
+import { detectTextMask, isReady as textReady, DOWNLOAD_MB as TEXT_MB } from './textmask.js?v=0.18.1';
+import { addScan, listScans, countScans, deleteScan, requestPersistence } from './library.js?v=0.18.1';
 
 // iOS Safari giới hạn diện tích một canvas (~16,7 triệu điểm ảnh). Giữ cạnh dài <= 4096
 // (ảnh 12 MP của iPhone giữ nguyên; ảnh 24/48 MP được thu nhỏ), vẫn đủ cho A4 ở 300 DPI.
 const MAX_SIDE = 4096;
-const FILTER_NAMES = { clear: 'Clear text', bw: 'B&W', color: 'Colour', original: 'Original' };
+const FILTER_NAMES = { color: 'Colour', clear: 'Clear text', bw: 'B&W', original: 'Original' };
+const DEFAULT_FILTER = 'color'; // mac dinh la ban co mau (chu san pham quyet dinh 2026-11-28)
 
 const $ = (id) => document.getElementById(id);
 const pages = [];
@@ -137,7 +138,7 @@ function startNewScan() {
   const n = pages.length;
   if (n && !confirm(`Start a new scan? The current ${n === 1 ? 'page' : n + ' pages'} will be discarded.`)) return;
   for (const p of pages) if (p.thumbUrl) URL.revokeObjectURL(p.thumbUrl);
-  pages.length = 0; cur = 0; zoom = 1; unsaved = false;
+  pages.length = 0; cur = 0; zoom = 1; unsaved = false; sessionFilter = DEFAULT_FILTER;
   closeSheets();
   resetSaveResult();
   show('home');
@@ -145,7 +146,10 @@ function startNewScan() {
 
 // ---------- Lựa chọn gần nhất (nhớ trên máy này, thay cho mục Settings) ----------
 // Bộ lọc và công tắc tự làm sạch người dùng chọn lần trước được dùng cho trang mới.
-const PREFS = { filter: 'clear', clean: 'on' };
+const PREFS = { clean: 'on' };
+// Bo loc: moi luot quet moi bat dau bang DEFAULT_FILTER. Trong cung mot luot quet, trang them sau dung
+// bo loc nguoi dung vua chon, de ca tai lieu dong nhat. Khong nho sang luot quet sau.
+let sessionFilter = DEFAULT_FILTER;
 function getPref(key) {
   try { return localStorage.getItem('pref-' + key) || PREFS[key]; } catch (_) { return PREFS[key]; }
 }
@@ -261,7 +265,7 @@ function newPage(file) {
   return {
     id: nextId++, file,
     flatten: true, // luôn làm phẳng bằng AI; chỉ quay về kéo 4 góc khi AI lỗi
-    filter: getPref('filter') in FILTER_NAMES ? getPref('filter') : 'clear',
+    filter: sessionFilter,
     clean: getPref('clean') === 'on',
     strength: 0.5, boost: 0, rotation: 0,
     corners: null, cropNote: '', flattenNote: '', cleanNote: '',
@@ -454,7 +458,7 @@ async function refilterCurrent() {
   p.strength = Number($('adjStrength').value) / 100;
   p.boost = Number($('adjBoost').value) / 100;
   p.clean = $('adjClean').checked;
-  setPref('filter', p.filter); setPref('clean', p.clean ? 'on' : 'off');
+  sessionFilter = p.filter; setPref('clean', p.clean ? 'on' : 'off');
   try { await applyFilter(p, null); busy(null); showReview(); syncFilterSheet(); } catch (e) { report(e); }
 }
 $('toolFilter').addEventListener('click', async () => {
