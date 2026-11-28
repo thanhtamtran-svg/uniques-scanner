@@ -11,7 +11,7 @@
   <link rel="stylesheet" href="vendor/fonts/fonts.css">
   <title>UnIqueS Scanner</title>
   <meta name="apple-mobile-web-app-title" content="UnIqueS Scan">
-  <link rel="stylesheet" href="styles.css?v=0.19.0">
+  <link rel="stylesheet" href="styles.css?v=0.20.0">
 </head>
 <body>
   <!-- Bộ biểu tượng dùng chung (vẽ bằng nét, đổi màu theo chữ). Dùng: <svg class="icon"><use href="#i-tên"/></svg> -->
@@ -82,7 +82,7 @@
       <span class="foot-line">
         <a href="mailto:info@uniques.vn" aria-label="Contact us by email at info@uniques.vn">Contact</a>
         <span aria-hidden="true">·</span>
-        <span id="ver">v0.19.0</span>
+        <span id="ver">v0.20.0</span>
       </span>
     </footer>
   </main>
@@ -207,12 +207,11 @@
           <span class="radio" aria-hidden="true"></span>
         </label>
       </fieldset>
-      <p id="saveInfo" class="save-kept">A copy is also kept in My scans.</p>
       <div id="saveResult" hidden>
-        <p class="save-ok"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-check-circle"/></svg><span id="saveDoneText"></span></p>
+        <p class="save-ok" role="status"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-alert"/></svg><span id="saveDoneText"></span></p>
         <p id="saveKept" class="save-kept"></p>
         <div id="saveLinks" class="links"></div>
-        <button id="newScanSave" class="btn big" type="button">Start a new scan</button>
+        <button id="newScanSave" class="btn big" type="button">New scan</button>
       </div>
     </div>
     <div class="save-foot">
@@ -220,16 +219,43 @@
       <p class="summary"><span id="sumFiles"></span><span aria-hidden="true">·</span><span id="sumPages"></span><span aria-hidden="true">·</span><span id="sumSize" class="mono"></span></p>
       <p id="saveHint" class="save-kept save-hint" aria-live="polite"></p>
       <button id="saveGo" class="btn primary big" type="button"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-download"/></svg><span id="saveGoLabel">Download PDF</span></button>
+      <p id="saveInfo" class="save-kept save-hint">A copy is also kept in My scans.</p>
     </div>
   </section>
 
   <!-- My scans: finished files kept on this device -->
+  <section id="done" class="screen" hidden>
+    <header class="topbar">
+      <button id="doneBack" class="btn ghost icon-only" type="button" aria-label="Back to save options"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-chevron-left"/></svg></button>
+      <h1 class="title">Save document</h1>
+    </header>
+    <div class="save-body">
+      <div id="doneHead" class="done-head">
+        <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-check-circle"/></svg>
+        <h2 id="doneTitle">All set!</h2>
+        <p id="doneKept" role="status"></p>
+      </div>
+      <div class="done-file">
+        <span id="doneName" class="mono"></span>
+        <span id="doneMeta"></span>
+      </div>
+      <button id="doneRetryKeep" class="btn big" type="button" hidden>Try keeping a copy again</button>
+      <button id="doneAgain" class="btn big" type="button"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-download"/></svg><span id="doneAgainLabel">Download again</span></button>
+      <p id="doneStatus" class="save-kept save-hint" role="status"></p>
+      <div id="doneLinks" class="links" hidden></div>
+    </div>
+    <div class="save-foot">
+      <button id="doneNew" class="btn primary big" type="button"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-plus"/></svg><span>New scan</span></button>
+      <button id="doneLibrary" class="btn ghost big" type="button">View My scans</button>
+    </div>
+  </section>
+
   <section id="library" class="screen" hidden>
     <header class="topbar">
       <button id="libraryBack" class="btn ghost icon-only" type="button" aria-label="Back to home"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-chevron-left"/></svg></button>
       <h1 class="title">My scans</h1>
     </header>
-    <p class="note">Kept only on this device, in this browser. Nothing is uploaded.</p>
+    <p class="note">Your scans are stored in this browser. Clearing browser data may remove them.</p>
     <p id="libraryEmpty" class="empty" hidden>No saved scans yet. Files you create are kept here automatically.</p>
     <ul id="libraryList" class="library-list"></ul>
   </section>
@@ -269,6 +295,6 @@
   </div>
 
   <script src="vendor/jspdf.umd.min.js?lib=4.2.1"></script>
-  <script type="module" src="app.js?v=0.19.0"></script>
+  <script type="module" src="app.js?v=0.20.0"></script>
 </body>
 </html>

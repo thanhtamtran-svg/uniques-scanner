@@ -2,10 +2,10 @@
 // Chụp xong máy tự tìm mép, làm phẳng, làm sạch, làm rõ chữ; chỉnh sửa là tuỳ chọn.
 // Mọi xử lý chạy trong trình duyệt; không gửi ảnh đi đâu.
 import { scanDocument, extractDocument, createCornerEditor } from './vendor/scanic/scanic.js';
-import { enhance } from './enhance.js?v=0.19.0';
-import { dewarp, isReady as flattenReady, DOWNLOAD_MB as FLATTEN_MB } from './dewarp.js?v=0.19.0';
-import { detectTextMask, isReady as textReady, DOWNLOAD_MB as TEXT_MB } from './textmask.js?v=0.19.0';
-import { addScan, listScans, countScans, deleteScan, requestPersistence } from './library.js?v=0.19.0';
+import { enhance } from './enhance.js?v=0.20.0';
+import { dewarp, isReady as flattenReady, DOWNLOAD_MB as FLATTEN_MB } from './dewarp.js?v=0.20.0';
+import { detectTextMask, isReady as textReady, DOWNLOAD_MB as TEXT_MB } from './textmask.js?v=0.20.0';
+import { saveScan, listScans, countScans, deleteScan, requestPersistence } from './library.js?v=0.20.0';
 
 // iOS Safari giới hạn diện tích một canvas (~16,7 triệu điểm ảnh). Giữ cạnh dài <= 4096
 // (ảnh 12 MP của iPhone giữ nguyên; ảnh 24/48 MP được thu nhỏ), vẫn đủ cho A4 ở 300 DPI.
@@ -120,7 +120,7 @@ function icon(name) {
   return svg;
 }
 function show(id) {
-  for (const s of ['home', 'review', 'crop', 'sort', 'save', 'library', 'viewer']) $(s).hidden = s !== id;
+  for (const s of ['home', 'review', 'crop', 'sort', 'save', 'done', 'library', 'viewer']) $(s).hidden = s !== id;
   if (id === 'home') renderHome();
   window.scrollTo(0, 0);
 }
@@ -136,10 +136,11 @@ function renderHome() {
 }
 function startNewScan() {
   const n = pages.length;
-  if (n && !confirm(`Start a new scan? The current ${n === 1 ? 'page' : n + ' pages'} will be discarded.`)) return;
+  // Chỉ hỏi khi còn thứ chưa được cất vào My scans; đã lưu rồi thì đi tiếp luôn.
+  if (n && unsaved && !confirm(`Start a new scan? The current ${n === 1 ? 'page has' : n + ' pages have'} not been saved and will be discarded.`)) return;
   for (const p of pages) if (p.thumbUrl) URL.revokeObjectURL(p.thumbUrl);
   pages.length = 0; cur = 0; zoom = 1; unsaved = false; sessionFilter = DEFAULT_FILTER;
-  sessionName = ''; saveFormat = null; formatChosen = false; pdfCache = { key: '', blob: null, promise: null };
+  sessionName = ''; scanId = ''; lastKept = false; saveFormat = null; formatChosen = false; pdfCache = { key: '', blob: null, promise: null };
   closeSheets();
   resetSaveResult();
   show('home');
@@ -602,6 +603,8 @@ $('sortDone').addEventListener('click', () => {
 // Ba việc độc lập: tạo file, cất một bản vào My scans, giao file ra ngoài.
 let saveFormat = null, saveUrls = [], saveFiles = [], saveBusy = false, saveFailed = false, saveKey = '';
 let sessionName = '';                                   // tên của lượt quét này; giữ tới khi bắt đầu lượt mới
+let scanId = '';                                        // mã của lượt quét: danh tính của tài liệu trong My scans (không dùng tên file)
+let lastKept = false, savedName = '';                   // lần cất gần nhất vào My scans có thành công không; tên đã dùng
 let formatChosen = false;                               // người dùng đã tự chọn định dạng trong lượt quét này chưa
 let pdfCache = { key: '', blob: null, promise: null };  // PDF đã tạo, dùng lại khi các trang không đổi
 function defaultName() {
@@ -750,11 +753,98 @@ async function commitFiles(files, name, sig) {
     a.append(icon('download'), label);
     links.appendChild(a);
   }
-  const kept = await keepInLibrary(name);
+  savedName = name;
+  lastKept = await keepInLibrary(name);
   saveKey = sig;
   // Chỉ coi là "đã lưu" khi bản trong My scans cất được; nếu không thì vẫn giữ cảnh báo rời trang.
-  if (kept) unsaved = false;
+  // Kể cả khi một bản cũ hơn đã được cất: bản hiện tại chưa cất được thì vẫn là "chưa lưu".
+  unsaved = !lastKept;
 }
+function shareText(state) {
+  // Ứng dụng không biết người dùng đã chọn gì trong bảng chia sẻ, nên không nói "đã lưu".
+  return state === 'done'
+    ? (saveFormat === 'jpg' && isApplePhone()
+      ? 'Share menu closed. If you chose “Save Image”, your pages are now in Photos.'
+      : 'Share menu closed. Your file went wherever you chose there.')
+    : state === 'cancelled' ? 'Nothing was shared. Tap the button to try again.'
+    : 'Sharing is not available right now. Tap the button to try again, or download below.';
+}
+// Mở bảng chia sẻ với bộ file đã có. Phải được gọi NGAY trong lần bấm.
+async function shareFiles(files) {
+  if (!navigator.canShare({ files })) return 'failed';
+  try { await navigator.share({ files }); return 'done'; }
+  catch (e) { if (e.name === 'AbortError') return 'cancelled'; console.error(e); return 'failed'; }
+}
+// Bắt đầu tải các file đã tạo. Không nói "đã tải xong": trình duyệt mới chỉ bắt đầu tải.
+async function startDownloads(say) {
+  const click = (i) => { const a = document.createElement('a'); a.href = saveUrls[i]; a.download = saveFiles[i].name; a.click(); };
+  if (saveFiles.length === 1) {
+    click(0);
+    say('Your download has started. If nothing happened, tap “Download again”.');
+    return;
+  }
+  // Nhiều ảnh: tải lần lượt (cách nhau một nhịp để trình duyệt không bỏ sót). Trình duyệt có thể hỏi cho phép.
+  for (let i = 0; i < saveFiles.length; i++) {
+    say(`Starting download ${i + 1} of ${saveFiles.length}…`);
+    click(i);
+    await new Promise((r) => setTimeout(r, 350));
+  }
+  say(`${saveFiles.length} downloads started. If your browser asked, allow multiple downloads. Any image that did not arrive can be downloaded below.`);
+}
+// Màn hình kết quả (U20). "All set!" chỉ xác nhận bản trong My scans, không xác nhận việc giao file ra ngoài.
+function showDone(status) {
+  const n = pages.length, mode = deliveryMode(), pdf = saveFormat === 'pdf', k = saveFiles.length;
+  $('doneHead').classList.toggle('warned', !lastKept);
+  $('doneHead').querySelector('use').setAttribute('href', lastKept ? '#i-check-circle' : '#i-alert');
+  $('doneTitle').textContent = lastKept ? 'All set!' : 'Your file is ready';
+  $('doneKept').textContent = lastKept ? 'A copy is saved in My scans.' : 'Couldn’t keep a copy in My scans. Save your file before leaving.';
+  $('doneRetryKeep').hidden = lastKept;
+  $('doneName').textContent = k === 1 ? saveFiles[0].name : `${saveFiles[0].name} … ${saveFiles[k - 1].name}`;
+  const size = fmtSize(saveFiles.reduce((t, f) => t + f.size, 0));
+  $('doneMeta').textContent = [pdf ? 'PDF' : 'JPG', k > 1 ? `${k} files` : '', `${n} ${n === 1 ? 'page' : 'pages'}`, size].filter(Boolean).join(' · ');
+  $('doneAgainLabel').textContent = mode === 'share'
+    ? (pdf ? 'Save or share PDF' : isApplePhone() ? 'Save to Photos' : 'Save or share images') : 'Download again';
+  $('doneAgain').querySelector('use').setAttribute('href', mode === 'share' ? '#i-share' : '#i-download');
+  const links = $('doneLinks');
+  links.innerHTML = '';
+  saveFiles.forEach((f, i) => {
+    const a = document.createElement('a');
+    a.className = 'btn'; a.href = saveUrls[i]; a.download = f.name;
+    const label = document.createElement('span');
+    label.className = 'mono';
+    label.textContent = f.name;
+    a.setAttribute('aria-label', `Download ${f.name}`);
+    a.append(icon('download'), label);
+    links.appendChild(a);
+  });
+  links.hidden = !(mode === 'download' && k > 1); // tải riêng từng ảnh: chỉ hiện khi cần
+  $('doneStatus').textContent = status || '';
+  show('done');
+}
+let doneBusy = false;
+$('doneAgain').addEventListener('click', async () => {
+  if (doneBusy || !saveFiles.length) return;
+  doneBusy = true; $('doneAgain').disabled = true;
+  try {
+    if (deliveryMode() === 'share') {
+      const state = await shareFiles(saveFiles); // gọi ngay trong lần bấm
+      $('doneStatus').textContent = shareText(state);
+      if (state === 'failed') $('doneLinks').hidden = false;
+    } else {
+      await startDownloads((t) => { $('doneStatus').textContent = t; });
+    }
+  } finally { doneBusy = false; $('doneAgain').disabled = false; }
+});
+$('doneRetryKeep').addEventListener('click', async () => {
+  $('doneRetryKeep').disabled = true;
+  lastKept = await keepInLibrary(savedName);
+  if (lastKept) unsaved = false;
+  $('doneRetryKeep').disabled = false;
+  showDone($('doneStatus').textContent);
+});
+$('doneBack').addEventListener('click', () => { updateSaveForm(); show('save'); });
+$('doneNew').addEventListener('click', startNewScan);
+$('doneLibrary').addEventListener('click', showLibrary);
 $('saveGo').addEventListener('click', async () => {
   if (saveBusy) return; // đang chạy thì không nhận thêm lần bấm
   const mode = deliveryMode();
@@ -771,20 +861,12 @@ $('saveGo').addEventListener('click', async () => {
         await ensurePdf();
         return;
       }
-      let shared = 'failed';
-      if (navigator.canShare({ files })) {
-        try { await navigator.share({ files }); shared = 'done'; }
-        catch (e) { if (e.name === 'AbortError') shared = 'cancelled'; else console.error(e); }
-      }
+      const shared = await shareFiles(files);
       updateSaveForm();
       await commitFiles(files, name, sig);
-      // Ứng dụng không biết người dùng đã chọn gì trong bảng chia sẻ, nên không nói "đã lưu".
-      $('saveDoneText').textContent = shared === 'done'
-        ? (saveFormat === 'jpg' && isApplePhone()
-          ? 'Share menu closed. If you chose “Save Image”, your pages are now in Photos.'
-          : 'Share menu closed. Your file went wherever you chose there.')
-        : shared === 'cancelled' ? 'Nothing was shared. Tap the button below to try again.'
-        : 'Sharing is not available right now. Tap the button to try again, or download below.';
+      if (shared === 'done') { showDone(shareText('done')); return; }
+      // Đóng bảng chia sẻ hoặc chia sẻ không chạy: ở lại màn hình lưu, không báo "All set!", không tự tải về.
+      $('saveDoneText').textContent = shareText(shared);
       $('saveLinks').hidden = shared !== 'failed'; // đường tải dự phòng chỉ hiện khi chia sẻ không chạy
       $('saveResult').hidden = false;
       return;
@@ -792,24 +874,8 @@ $('saveGo').addEventListener('click', async () => {
     updateSaveForm();
     const files = await filesWhenReady(name);
     await commitFiles(files, name, sig);
-    $('saveLinks').hidden = false;
-    // Không nói "đã lưu" vì trình duyệt mới chỉ bắt đầu tải.
-    if (saveFiles.length === 1) {
-      $('saveLinks').querySelector('a').click();
-      $('saveDoneText').textContent = 'Your file is ready and the download has started. If nothing happened, use the link below.';
-    } else {
-      // Nhiều ảnh: bắt đầu tải lần lượt từng file (cách nhau một nhịp để trình duyệt không bỏ sót).
-      // Trình duyệt có thể hỏi "cho phép tải nhiều file"; ứng dụng không biết nó cho hay chặn.
-      const links = [...$('saveLinks').querySelectorAll('a')];
-      $('saveResult').hidden = false;
-      for (let i = 0; i < links.length; i++) {
-        $('saveDoneText').textContent = `Starting download ${i + 1} of ${links.length}…`;
-        links[i].click();
-        await new Promise((r) => setTimeout(r, 350));
-      }
-      $('saveDoneText').textContent = `${links.length} downloads started. If your browser asked, allow multiple downloads. Any image that did not arrive can be downloaded below.`;
-    }
-    $('saveResult').hidden = false;
+    showDone('');
+    await startDownloads((t) => { $('doneStatus').textContent = t; });
   } catch (e) {
     console.error(e);
     saveFailed = true;
@@ -835,8 +901,9 @@ async function makeThumb(blob) {
 }
 async function keepInLibrary(name) {
   try {
-    await addScan({
-      name, format: saveFormat, pages: pages.length,
+    if (!scanId) scanId = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+    await saveScan({
+      scanId, name, format: saveFormat, pages: pages.length,
       files: saveFiles.map((f) => ({ name: f.name, type: f.type, blob: f.slice(0, f.size, f.type) })),
       thumb: await makeThumb(pages[0].resultBlob),
     });
@@ -872,7 +939,7 @@ async function showLibrary() {
     const title = document.createElement('strong');
     title.textContent = it.name;
     const meta = document.createElement('span');
-    const date = new Date(it.createdAt).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+    const date = new Date(it.updatedAt || it.createdAt).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
     meta.textContent = `${it.format.toUpperCase()} · ${it.pages} ${it.pages === 1 ? 'page' : 'pages'} · ${fmtSize(it.size)} · ${date}`;
     info.append(title, meta);
     const row = document.createElement('div');
@@ -926,7 +993,7 @@ async function showLibrary() {
     del.setAttribute('aria-label', `Delete ${it.name}`);
     del.appendChild(icon('trash'));
     del.addEventListener('click', async () => {
-      if (!confirm(`Delete “${it.name}” from this device? This cannot be undone.`)) return;
+      if (!confirm(`Delete “${it.name}” from My scans? Files you already saved elsewhere are not affected. This cannot be undone.`)) return;
       try { await deleteScan(it.id); showLibrary(); } catch (e) { report(e); }
     });
     row.appendChild(del);
@@ -969,4 +1036,4 @@ show('home');
 
 // Dùng khi kiểm thử trên máy tính (đưa ảnh mẫu vào mà không cần camera).
 // Chỉ bật khi chạy trên chính máy tính; bản trên mạng không có lối này.
-if (['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) window.__scanner = { addFiles, pages, enhance, get cur() { return cur; }, get saveFiles() { return saveFiles; }, get unsaved() { return unsaved; } };
+if (['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) window.__scanner = { addFiles, pages, enhance, get scanId() { return scanId; }, get cur() { return cur; }, get saveFiles() { return saveFiles; }, get unsaved() { return unsaved; } };

@@ -222,7 +222,7 @@ label.check input { width: 24px; height: 24px; flex: none; margin: 0; }
 /* ===== Lưu tài liệu: tên file → định dạng → tóm tắt → một nút tải ===== */
 .save-body { flex: 1; min-height: 0; width: 100%; max-width: 480px; margin: 0 auto; padding: 24px 24px 16px; display: grid; gap: 24px; align-content: start; overflow-y: auto; }
 .field { display: grid; gap: 8px; margin: 0; padding: 0; border: 0; min-width: 0; }
-.field > label, .field > legend { padding: 0; font-size: 14px; line-height: 20px; font-weight: 600; color: var(--text); }
+.field > label:not(.option), .field > legend { padding: 0; font-size: 14px; line-height: 20px; font-weight: 600; color: var(--text); }
 .field > legend { margin-bottom: 8px; }
 .input-group { display: flex; align-items: center; min-height: 48px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); overflow: hidden; }
 .input-group:focus-within { outline: 3px solid var(--focus); outline-offset: 2px; }
@@ -236,7 +236,8 @@ label.check input { width: 24px; height: 24px; flex: none; margin: 0; }
   position: relative; display: flex; align-items: center; gap: 16px; min-height: 72px; padding: 12px 16px;
   border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--text); cursor: pointer; transition: background-color .12s ease, border-color .12s ease;
 }
-.option .icon { color: var(--icon-accent); }
+.option .icon { box-sizing: content-box; padding: 8px; border-radius: 8px; background: var(--accent-subtle); color: var(--icon-accent); }
+.option:has(input:checked) .icon { background: var(--card); }
 .option .txt { flex: 1; min-width: 0; display: grid; gap: 2px; }
 .option .lbl { font-size: 16px; line-height: 24px; font-weight: 600; color: var(--text); }
 .option .sub { font-size: 14px; line-height: 20px; color: var(--muted); }
@@ -250,10 +251,21 @@ label.check input { width: 24px; height: 24px; flex: none; margin: 0; }
 
 #saveResult { display: grid; gap: 12px; }
 .save-ok { display: flex; align-items: flex-start; gap: 8px; font-size: 14px; line-height: 20px; color: var(--text); }
-.save-ok .icon { width: 20px; height: 20px; color: var(--success); }
+.save-ok .icon { width: 20px; height: 20px; color: var(--warning); }
+/* Màn hình kết quả: xanh lá = đã cất xong; cam = chưa cất được bản trong My scans. */
+.done-head { display: grid; justify-items: center; gap: 8px; padding-top: 16px; text-align: center; }
+.done-head .icon { width: 48px; height: 48px; color: var(--success); }
+.done-head.warned .icon { color: var(--warning); }
+.done-head h2 { font-size: 24px; line-height: 32px; font-weight: 600; color: var(--text); }
+.done-head p { font-size: 15px; line-height: 24px; color: var(--muted); }
+.done-head.warned p { color: var(--text); }
+.done-file { display: grid; gap: 4px; padding: 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--card); }
+.done-file .mono { font-size: 14px; line-height: 20px; color: var(--text); overflow-wrap: anywhere; }
+.done-file span + span { font-size: 13px; line-height: 20px; color: var(--muted); }
 .save-kept { font-size: 13px; line-height: 20px; color: var(--muted); }
 .save-kept:empty { display: none; }
 .save-hint { text-align: center; }
+.summary .mono { font-size: 13px; }
 .links { display: grid; gap: 8px; }
 .links .btn { width: 100%; min-height: 48px; padding: 8px 16px; white-space: normal; overflow-wrap: anywhere; justify-content: flex-start; text-align: left; font-weight: 400; font-size: 14px; }
 .links .btn span { min-width: 0; }
