@@ -14,7 +14,7 @@ export function isReady() { return ready; }
 async function getSession() {
   if (!sessionPromise) {
     sessionPromise = (async () => {
-      const ort = await import('./vendor/ort/ort.wasm.min.mjs');
+      const ort = await import('./vendor/ort/ort.wasm.min.mjs?v=1.18.0');
       ort.env.wasm.wasmPaths = new URL('./vendor/ort/', import.meta.url).href;
       ort.env.wasm.numThreads = 1;
       const url = new URL('./vendor/ppocr/PP-OCRv5_mobile_det.onnx', import.meta.url).href;

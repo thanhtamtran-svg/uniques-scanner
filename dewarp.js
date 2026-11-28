@@ -14,7 +14,7 @@ export function isReady() { return ready; }
 async function getSession() {
   if (!sessionPromise) {
     sessionPromise = (async () => {
-      const ort = await import('./vendor/ort/ort.wasm.min.mjs');
+      const ort = await import('./vendor/ort/ort.wasm.min.mjs?v=1.18.0');
       ort.env.wasm.wasmPaths = new URL('./vendor/ort/', import.meta.url).href;
       ort.env.wasm.numThreads = 1; // nhiều luồng cần trang được "cách ly", không có trên máy chủ tĩnh
       const base = new URL('./vendor/uvdoc/', import.meta.url).href;
