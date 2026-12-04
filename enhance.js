@@ -206,6 +206,14 @@ export function enhanceData(data, w, h, mode, strength = 0.5, boost = 0, mask = 
     for (let i = 0; i < n; i++) dense[i] = v[i] < 0.4 ? 1 : 0;
     filter2D(dense, w, h, Math.max(4, Math.round(Math.min(w, h) / 45)), 'box');
     const edgeX = Math.round(w * 0.02), edgeY = Math.round(h * 0.012);
+    // Bộ lọc màu: nét có màu rõ (con dấu đỏ, chữ ký mực xanh) KHÔNG phải vết bẩn, không làm sạch (U28).
+    // Đo độ chênh giữa các kênh màu sau khi khử ám màu của giấy (màu trung bình của các điểm giấy sáng nhất).
+    let KR = 0, KG = 0, KB = 0;
+    if (mode === 'color') {
+      let sr = 0, sg = 0, sb = 0, sn = 0;
+      for (let i = 0, p = 0; i < n; i++, p += 4) if (v[i] > 0.97) { sr += data[p]; sg += data[p + 1]; sb += data[p + 2]; sn++; }
+      if (sn) { const top = Math.max(sr, sg, sb) / sn; KR = top / Math.max(1, sr / sn); KG = top / Math.max(1, sg / sn); KB = top / Math.max(1, sb / sn); }
+    }
     for (let y = 0; y < h; y++) {
       const my = Math.min(mask.h - 1, ((y + 0.5) * mask.h / h) | 0) * mask.w;
       const nearEdgeY = y < edgeY || y >= h - edgeY;
@@ -214,7 +222,12 @@ export function enhanceData(data, w, h, mode, strength = 0.5, boost = 0, mask = 
         const i = y * w + x;
         if (t >= 1) continue;
         // Khong lam sach tren mang in dam / co mau (dai tieu de, logo, anh), ke ca khi no cham mep giay.
-        const pw = isPaper[Math.min(h2 - 1, y >> 1) * w2 + Math.min(w2 - 1, x >> 1)];
+        let pw = isPaper[Math.min(h2 - 1, y >> 1) * w2 + Math.min(w2 - 1, x >> 1)];
+        if (KR) { // nét có màu rõ: độ chênh 25 → bắt đầu giữ, từ 45 → giữ trọn
+          const p = i * 4, r = data[p] * KR, g = data[p + 1] * KG, b = data[p + 2] * KB;
+          let cp = (Math.max(r, g, b) - Math.min(r, g, b) - 25) / 20;
+          if (cp > 0) pw *= cp >= 1 ? 0 : 1 - cp;
+        }
         let cleaned;
         if (nearEdgeY || x < edgeX || x >= w - edgeX) {
           cleaned = v[i] + (1 - v[i]) * pw; // sát mép giấy mà không phải chữ: nền lọt vào khi cắt → trắng

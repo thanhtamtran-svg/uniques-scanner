@@ -2,11 +2,11 @@
 // Chụp xong máy tự tìm mép, làm phẳng, làm sạch, làm rõ chữ; chỉnh sửa là tuỳ chọn.
 // Mọi xử lý chạy trong trình duyệt; không gửi ảnh đi đâu.
 import { scanDocument, extractDocument, createCornerEditor } from './vendor/scanic/scanic.js';
-import { enhance } from './enhance.js?v=0.24.1';
-import { predictGrid, applyGrid, fitGridToQuad, isReady as flattenReady, DOWNLOAD_MB as FLATTEN_MB } from './dewarp.js?v=0.24.1';
-import { detectTextMask, isReady as textReady, DOWNLOAD_MB as TEXT_MB } from './textmask.js?v=0.24.1';
-import { suggestDocType } from './naming.js?v=0.24.1';
-import { saveScan, listScans, countScans, deleteScan, requestPersistence } from './library.js?v=0.24.1';
+import { enhance } from './enhance.js?v=0.24.2';
+import { predictGrid, applyGrid, fitGridToQuad, isReady as flattenReady, DOWNLOAD_MB as FLATTEN_MB } from './dewarp.js?v=0.24.2';
+import { detectTextMask, isReady as textReady, DOWNLOAD_MB as TEXT_MB } from './textmask.js?v=0.24.2';
+import { suggestDocType } from './naming.js?v=0.24.2';
+import { saveScan, listScans, countScans, deleteScan, requestPersistence } from './library.js?v=0.24.2';
 
 // iOS Safari giới hạn diện tích một canvas (~16,7 triệu điểm ảnh). Giữ cạnh dài <= 4096
 // (ảnh 12 MP của iPhone giữ nguyên; ảnh 24/48 MP được thu nhỏ), vẫn đủ cho A4 ở 300 DPI.
@@ -17,8 +17,11 @@ const FILTER_NAMES = { color: 'Colour', clear: 'Clear text', bw: 'B&W', original
 //  - tài liệu trắng đen -> B&W, Contrast 100%, Darken faint text 100%.
 const AUTO_COLOUR = { filter: 'color', strength: 0.5, boost: 0 };
 const AUTO_MONO = { filter: 'bw', strength: 1, boost: 1 };
-// Từ bao nhiêu phần diện tích có màu thì coi là "tài liệu có màu". Chọn theo số đo trên ảnh mẫu (xem QUYET-DINH-THIET-KE.md).
-const COLOUR_SHARE_MIN = 0.02;
+// "Tài liệu có màu" = từ 0,1% diện tích trở lên là điểm có màu RÕ (U28: một con dấu đỏ nhạt cũng đủ).
+// Chọn theo số đo trên ảnh mẫu (QUYET-DINH-THIET-KE.md, mục tự chọn kiểu lọc). Trước v0.24.2: 2%, đo trên ảnh 256 điểm.
+const COLOUR_SHARE_MIN = 0.001;
+const COLOUR_SIDE = 1024;  // đo trên ảnh thu nhỏ còn cạnh dài 1024: nét mảnh (vòng con dấu, chữ ký) chưa bị nhoà màu
+const COLOUR_CHROMA = 30;  // độ chênh (0..255) giữa kênh màu mạnh nhất và yếu nhất để coi một điểm là có màu rõ
 
 const $ = (id) => document.getElementById(id);
 const pages = [];
@@ -240,7 +243,7 @@ async function flattenWithModel(workCanvas, corners) {
 // Phần diện tích trang có màu thật (0..1). Đo trên ảnh thu nhỏ, sau khi khử ám màu của giấy / ánh đèn:
 // giấy trắng dưới đèn vàng không bị tính là "có màu". Bỏ 6% sát mỗi mép vì ở đó có thể dính mặt bàn.
 function colourShare(canvas) {
-  const s = Math.min(1, 256 / Math.max(canvas.width, canvas.height));
+  const s = Math.min(1, COLOUR_SIDE / Math.max(canvas.width, canvas.height));
   const w = Math.max(8, Math.round(canvas.width * s)), h = Math.max(8, Math.round(canvas.height * s));
   const c = document.createElement('canvas');
   c.width = w; c.height = h;
@@ -267,9 +270,9 @@ function colourShare(canvas) {
   for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
     const i = (y * w + x) * 4;
     const r = d[i] * kr, gg = d[i + 1] * kg, b = d[i + 2] * kb;
-    const mx = Math.max(r, gg, b), mn = Math.min(r, gg, b);
-    // Có màu: chênh lệch giữa các kênh rõ rệt (so với độ sáng) và không quá tối (mực đen hay ngả màu nhẹ).
-    if (mx > 70 && mx - mn > 45 && (mx - mn) / mx > 0.25) coloured++;
+    // Có màu rõ: kênh mạnh nhất hơn kênh yếu nhất từ COLOUR_CHROMA trở lên. Ám màu nhẹ của giấy / đèn và viền
+    // màu quanh chữ đen (do máy ảnh) thường dưới mức này: hoá đơn mẫu chụp thật có 0% điểm vượt mức.
+    if (Math.max(r, gg, b) - Math.min(r, gg, b) >= COLOUR_CHROMA) coloured++;
   }
   return coloured / n;
 }
