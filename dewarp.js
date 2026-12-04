@@ -94,6 +94,50 @@ export function applyGrid(canvas, grid) {
   return out;
 }
 
+// Giữ mép trang theo khung cắt (U27). Mô hình tự đoán lại mép giấy và có lúc đặt một cạnh lọt vào TRONG
+// khung 4 góc (nhất là khi giấy nằm sát mép ảnh chụp) → mất chữ gần mép. Khung 4 góc là chuẩn: cạnh nào
+// của lưới nằm trong khung (hoặc sát hơn `pad`) thì đẩy ra ngoài khung đúng `pad`; cạnh nào thừa ra ngoài
+// quá `maxOut` (lấy thêm nhiều mặt bàn) thì kéo vào còn `maxOut`. Độ dời giảm dần tới 0 ở cạnh đối diện,
+// nên trang chỉ giãn nhẹ, không méo cục bộ. quad: 4 góc (điểm ảnh, theo toạ độ của canvas đưa vào mô hình).
+// pad, maxOut: phần của chiều cao (cạnh trên / dưới) hoặc chiều rộng (cạnh trái / phải) của trang. Sửa lưới tại chỗ.
+export function fitGridToQuad(grid, w, h, quad, pad = 0.005, maxOut = 0.02) {
+  const G = GW * GH, sx = (w - 1) / 2, sy = (h - 1) / 2;
+  const P = (i, j) => { const k = j * GW + i; return { x: (grid[k] + 1) * sx, y: (grid[G + k] + 1) * sy }; };
+  const { topLeft: tl, topRight: tr, bottomRight: br, bottomLeft: bl } = quad;
+  const mid = { x: (tl.x + tr.x + br.x + bl.x) / 4, y: (tl.y + tr.y + br.y + bl.y) / 4 };
+  const ph = (Math.hypot(bl.x - tl.x, bl.y - tl.y) + Math.hypot(br.x - tr.x, br.y - tr.y)) / 2;
+  const pw = (Math.hypot(tr.x - tl.x, tr.y - tl.y) + Math.hypot(br.x - bl.x, br.y - bl.y)) / 2;
+  // Mỗi cạnh: đường thẳng a→b, pháp tuyến hướng RA NGOÀI, và cách lấy các điểm biên của lưới.
+  const sides = [
+    { a: tl, b: tr, size: ph, n: GW, pt: (k) => [k, 0], wgt: (i, j) => 1 - j / (GH - 1) },
+    { a: bl, b: br, size: ph, n: GW, pt: (k) => [k, GH - 1], wgt: (i, j) => j / (GH - 1) },
+    { a: tl, b: bl, size: pw, n: GH, pt: (k) => [0, k], wgt: (i, j) => 1 - i / (GW - 1) },
+    { a: tr, b: br, size: pw, n: GH, pt: (k) => [GW - 1, k], wgt: (i, j) => i / (GW - 1) },
+  ];
+  const dx = new Float64Array(G), dy = new Float64Array(G);
+  let moved = 0;
+  for (const s of sides) {
+    let nx = s.b.y - s.a.y, ny = s.a.x - s.b.x;
+    const L = Math.hypot(nx, ny) || 1; nx /= L; ny /= L;
+    if ((mid.x - s.a.x) * nx + (mid.y - s.a.y) * ny > 0) { nx = -nx; ny = -ny; } // (nx, ny) chỉ ra ngoài khung
+    const lo = pad * s.size, hi = maxOut * s.size;
+    // Độ dời ra ngoài cần cho từng điểm biên (âm = kéo vào).
+    const need = new Float64Array(s.n);
+    for (let k = 0; k < s.n; k++) {
+      const [i, j] = s.pt(k), q = P(i, j);
+      const out = (q.x - s.a.x) * nx + (q.y - s.a.y) * ny; // > 0: điểm biên nằm ngoài khung
+      need[k] = out < lo ? lo - out : out > hi ? hi - out : 0;
+      if (need[k]) moved = Math.max(moved, Math.abs(need[k]) / s.size);
+    }
+    for (let j = 0; j < GH; j++) for (let i = 0; i < GW; i++) {
+      const k = s.n === GW ? i : j, d = need[k] * s.wgt(i, j);
+      if (d) { dx[j * GW + i] += d * nx; dy[j * GW + i] += d * ny; }
+    }
+  }
+  for (let k = 0; k < G; k++) { grid[k] += dx[k] / sx; grid[G + k] += dy[k] / sy; }
+  return moved; // độ dời lớn nhất (phần của cỡ trang) — để soát
+}
+
 export async function dewarp(canvas) {
   return applyGrid(canvas, await predictGrid(canvas));
 }

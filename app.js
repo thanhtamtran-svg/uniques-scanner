@@ -2,11 +2,11 @@
 // Chụp xong máy tự tìm mép, làm phẳng, làm sạch, làm rõ chữ; chỉnh sửa là tuỳ chọn.
 // Mọi xử lý chạy trong trình duyệt; không gửi ảnh đi đâu.
 import { scanDocument, extractDocument, createCornerEditor } from './vendor/scanic/scanic.js';
-import { enhance } from './enhance.js?v=0.24.0';
-import { dewarp, isReady as flattenReady, DOWNLOAD_MB as FLATTEN_MB } from './dewarp.js?v=0.24.0';
-import { detectTextMask, isReady as textReady, DOWNLOAD_MB as TEXT_MB } from './textmask.js?v=0.24.0';
-import { suggestDocType } from './naming.js?v=0.24.0';
-import { saveScan, listScans, countScans, deleteScan, requestPersistence } from './library.js?v=0.24.0';
+import { enhance } from './enhance.js?v=0.24.1';
+import { predictGrid, applyGrid, fitGridToQuad, isReady as flattenReady, DOWNLOAD_MB as FLATTEN_MB } from './dewarp.js?v=0.24.1';
+import { detectTextMask, isReady as textReady, DOWNLOAD_MB as TEXT_MB } from './textmask.js?v=0.24.1';
+import { suggestDocType } from './naming.js?v=0.24.1';
+import { saveScan, listScans, countScans, deleteScan, requestPersistence } from './library.js?v=0.24.1';
 
 // iOS Safari giới hạn diện tích một canvas (~16,7 triệu điểm ảnh). Giữ cạnh dài <= 4096
 // (ảnh 12 MP của iPhone giữ nguyên; ảnh 24/48 MP được thu nhỏ), vẫn đủ cho A4 ở 300 DPI.
@@ -205,8 +205,11 @@ async function detectCorners(canvas) {
   return null;
 }
 
-// Làm phẳng giấy nhàu / cong: cắt vùng quanh 4 góc (chừa lề 3%), đưa cho mô hình UVDoc nắn
-// phẳng, rồi xén 1,5% mỗi cạnh để bỏ phần nền lọt vào.
+// Làm phẳng giấy nhàu / cong: cắt vùng quanh 4 góc (chừa lề 3%), đưa cho mô hình UVDoc nắn phẳng,
+// giữ mép trang theo khung 4 góc, rồi xén phần chừa ra ngoài khung.
+// Trước v0.25.0 xén cố định 1,5% mỗi cạnh: cộng với lúc mô hình đặt mép lọt vào trong khung thì mất chữ sát mép (U27).
+const EDGE_PAD = 0.005;     // mép trang được đặt ra ngoài khung 0,5%, rồi xén đúng chừng đó
+const EDGE_MAX_OUT = 0.01;  // mô hình lấy thừa ra ngoài khung quá 1% (mặt bàn) thì kéo vào còn 1%: sau khi xén, mặt bàn lọt vào tối đa 0,5%
 async function flattenWithModel(workCanvas, corners) {
   const pts = Object.values(corners);
   const xs = pts.map((p) => p.x), ys = pts.map((p) => p.y);
@@ -217,9 +220,15 @@ async function flattenWithModel(workCanvas, corners) {
   const crop = document.createElement('canvas');
   crop.width = Math.round(x1 - x0); crop.height = Math.round(y1 - y0);
   crop.getContext('2d').drawImage(workCanvas, x0, y0, crop.width, crop.height, 0, 0, crop.width, crop.height);
-  const flat = await dewarp(crop);
+  // Khung 4 góc là chuẩn: không để mô hình đặt mép trang lọt vào trong khung (mất chữ sát mép, U27).
+  const grid = await predictGrid(crop);
+  const quad = {};
+  for (const k of Object.keys(corners)) quad[k] = { x: corners[k].x - x0, y: corners[k].y - y0 };
+  fitGridToQuad(grid, crop.width, crop.height, quad, EDGE_PAD, EDGE_MAX_OUT);
+  const flat = applyGrid(crop, grid);
   freeCanvas(crop);
-  const tx = Math.round(flat.width * 0.015), ty = Math.round(flat.height * 0.015);
+  // Xén đúng phần đã chừa ra ngoài khung (EDGE_PAD), không ăn vào trang.
+  const tx = Math.round(flat.width * EDGE_PAD), ty = Math.round(flat.height * EDGE_PAD);
   const out = document.createElement('canvas');
   out.width = flat.width - 2 * tx; out.height = flat.height - 2 * ty;
   out.getContext('2d').drawImage(flat, tx, ty, out.width, out.height, 0, 0, out.width, out.height);
